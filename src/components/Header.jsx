@@ -16,6 +16,11 @@ const MODULE_ACCENTS = {
     ring: 'bg-[#f59e0b]/25',
     label: 'READY',
   },
+  score: {
+    dot: 'bg-[#10b981]',
+    ring: 'bg-[#10b981]/25',
+    label: 'READY',
+  },
   lab: {
     dot: 'bg-[#6366f1]',
     ring: 'bg-[#6366f1]/25',

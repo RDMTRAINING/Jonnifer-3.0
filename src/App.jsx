@@ -5,11 +5,13 @@ import HomeView from './components/HomeView';
 import Level1Reset from './modules/Level1Reset';
 import Level2Wave from './modules/Level2Wave';
 import Level3Base from './modules/Level3Base';
+import Level4Score from './modules/Level4Score';
 import {
   loadPrefs,
   savePrefs,
   resetPrefs,
   pickRandomActiveAnchor,
+  getScoreSummary,
   triggerHaptic,
 } from './utils/storage';
 import { cleanRefreshParam, forceAppUpdate } from './utils/refresh';
@@ -18,6 +20,7 @@ export default function App() {
   const [activeView, setActiveView] = useState('home');
   const [labInitialTab, setLabInitialTab] = useState('sistema');
   const [prefs, setPrefs] = useState(() => loadPrefs());
+  const [scoreSummary, setScoreSummary] = useState(() => getScoreSummary());
   const [homeAnchor, setHomeAnchor] = useState(() =>
     pickRandomActiveAnchor(loadPrefs().anchors)
   );
@@ -40,6 +43,13 @@ export default function App() {
     });
   }, []);
 
+  const handleScoreChange = useCallback(() => {
+    const freshPrefs = loadPrefs();
+    setPrefs(freshPrefs);
+    setScoreSummary(getScoreSummary());
+    syncHomeAnchorFromPrefs(freshPrefs);
+  }, [syncHomeAnchorFromPrefs]);
+
   const handleNavigate = useCallback(
     (nextView) => {
       triggerHaptic(20);
@@ -50,6 +60,7 @@ export default function App() {
       setPrefs(updated);
       if (nextView === 'home') {
         syncHomeAnchorFromPrefs(updated);
+        setScoreSummary(getScoreSummary());
       }
       setActiveView(nextView);
     },
@@ -106,10 +117,14 @@ export default function App() {
               currentAnchor={homeAnchor}
               onNextAnchor={handleNextHomeAnchor}
               onOpenAnchors={handleOpenAnchors}
+              scoreSummary={scoreSummary}
             />
           )}
           {activeView === 'reset' && <Level1Reset />}
           {activeView === 'wave' && <Level2Wave />}
+          {activeView === 'score' && (
+            <Level4Score onScoreChange={handleScoreChange} />
+          )}
           {activeView === 'lab' && (
             <Level3Base
               initialTab={labInitialTab}

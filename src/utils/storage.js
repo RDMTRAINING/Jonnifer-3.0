@@ -1,3 +1,5 @@
+import { triggerTapHaptic } from './haptics.js';
+
 const STORAGE_KEY = 'jonnifer_v3_prefs';
 
 export const RESET_TABS = Object.freeze(['respiro', 'focus', 'switch', 'curva']);
@@ -22,9 +24,11 @@ export const ANCHOR_PRESETS = Object.freeze([
 ]);
 
 export const DEFAULT_PREFS = Object.freeze({
+  hapticEnabled: true,
+  breathAudioEnabled: false,
   haptics: true,
-  defaultResetTab: 'respiro',
   breathHaptics: true,
+  defaultResetTab: 'respiro',
   recalibrationsCount: 0,
   anchorPresetId: 'none',
   anchorText: '',
@@ -40,14 +44,23 @@ function normalizePrefs(rawPrefs = {}) {
     merged.defaultResetTab = DEFAULT_PREFS.defaultResetTab;
   }
 
-  // Retrocompatibilità e coerenza tra preferenza aptica globale e Respiro
-  const hasHaptics = typeof rawPrefs.haptics === 'boolean';
-  const hasBreathHaptics = typeof rawPrefs.breathHaptics === 'boolean';
-  if (hasHaptics && !hasBreathHaptics) {
-    merged.breathHaptics = rawPrefs.haptics;
-  } else if (!hasHaptics && hasBreathHaptics) {
-    merged.haptics = rawPrefs.breathHaptics;
+  // Unifica hapticEnabled con eventuali chiavi legacy (haptics / breathHaptics)
+  let resolvedHaptic = DEFAULT_PREFS.hapticEnabled;
+  if (typeof rawPrefs.hapticEnabled === 'boolean') {
+    resolvedHaptic = rawPrefs.hapticEnabled;
+  } else if (typeof rawPrefs.breathHaptics === 'boolean') {
+    resolvedHaptic = rawPrefs.breathHaptics;
+  } else if (typeof rawPrefs.haptics === 'boolean') {
+    resolvedHaptic = rawPrefs.haptics;
   }
+
+  merged.hapticEnabled = resolvedHaptic;
+  merged.haptics = resolvedHaptic;
+  merged.breathHaptics = resolvedHaptic;
+  merged.breathAudioEnabled =
+    typeof rawPrefs.breathAudioEnabled === 'boolean'
+      ? rawPrefs.breathAudioEnabled
+      : DEFAULT_PREFS.breathAudioEnabled;
 
   const count = Number(merged.recalibrationsCount);
   merged.recalibrationsCount =
@@ -92,22 +105,20 @@ export function loadPrefs() {
 
 /**
  * Aggiorna e salva le preferenze utente in localStorage sotto `jonnifer_v3_prefs`.
- * Accetta un oggetto parziale e lo unisce allo stato attuale.
- * Mantiene sincronizzati `haptics` e `breathHaptics` tra Base Lab e Reset Rapido.
+ * Mantiene `hapticEnabled` sincronizzato con eventuali chiavi legacy.
  */
 export function savePrefs(partialPrefs = {}) {
   const current = loadPrefs();
   const syncedPatch = { ...partialPrefs };
 
-  if (
-    typeof partialPrefs.haptics === 'boolean' &&
-    typeof partialPrefs.breathHaptics !== 'boolean'
-  ) {
+  if (typeof partialPrefs.hapticEnabled === 'boolean') {
+    syncedPatch.haptics = partialPrefs.hapticEnabled;
+    syncedPatch.breathHaptics = partialPrefs.hapticEnabled;
+  } else if (typeof partialPrefs.haptics === 'boolean') {
+    syncedPatch.hapticEnabled = partialPrefs.haptics;
     syncedPatch.breathHaptics = partialPrefs.haptics;
-  } else if (
-    typeof partialPrefs.breathHaptics === 'boolean' &&
-    typeof partialPrefs.haptics !== 'boolean'
-  ) {
+  } else if (typeof partialPrefs.breathHaptics === 'boolean') {
+    syncedPatch.hapticEnabled = partialPrefs.breathHaptics;
     syncedPatch.haptics = partialPrefs.breathHaptics;
   }
 
@@ -145,7 +156,7 @@ export function resetPrefs() {
 /**
  * Esegue navigator.vibrate in modo sicuro (nessun errore su iOS/desktop).
  */
-export function safeVibrate(pattern = 10) {
+export function safeVibrate(pattern = 25) {
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
     return false;
   }
@@ -157,12 +168,12 @@ export function safeVibrate(pattern = 10) {
 }
 
 /**
- * Feedback aptico discreto (se supportato dal dispositivo e attivo nelle preferenze).
+ * Feedback aptico discreto (usa Android vibrate o fallback Taptic iOS 18+).
  */
-export function triggerHaptic(duration = 8) {
-  const { haptics } = loadPrefs();
-  if (!haptics) return;
-  safeVibrate(duration);
+export function triggerHaptic(duration = 25) {
+  const { hapticEnabled } = loadPrefs();
+  if (!hapticEnabled) return;
+  triggerTapHaptic(true, duration);
 }
 
 export { STORAGE_KEY };

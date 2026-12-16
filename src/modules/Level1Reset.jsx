@@ -6,15 +6,22 @@ import {
   RotateCcw,
   Check,
   Vibrate,
+  Headphones,
   Plus,
   Shuffle,
 } from 'lucide-react';
 import {
   loadPrefs,
   savePrefs,
-  safeVibrate,
   triggerHaptic,
 } from '../utils/storage';
+import {
+  supportsTimerVibration,
+  triggerTapHaptic,
+  triggerBreathPhaseHaptic,
+  unlockAudioContext,
+  triggerBreathAudioCue,
+} from '../utils/haptics';
 
 const TABS = [
   { id: 'respiro', label: 'Respiro' },
@@ -63,23 +70,35 @@ function getBreathState(msInCycle) {
   };
 }
 
-function RespiroTool() {
+function RespiroTool({
+  hapticEnabled,
+  breathAudioEnabled,
+  onToggleHaptic,
+  onToggleAudio,
+}) {
   const [isRunning, setIsRunning] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
   const [phaseLabel, setPhaseLabel] = useState('SOSPIRO FISIOLOGICO 2+1');
   const [phaseKey, setPhaseKey] = useState('idle');
   const [cycles, setCycles] = useState(0);
-  const [hapticGuide, setHapticGuide] = useState(() => loadPrefs().breathHaptics);
 
   const circleRef = useRef(null);
   const elapsedMsRef = useRef(0);
   const lastFrameRef = useRef(null);
-  const lastPhaseKeyRef = useRef('idle');
-  const hapticGuideRef = useRef(hapticGuide);
+  const lastPhaseRef = useRef(null);
+  const hapticRef = useRef(hapticEnabled);
+  const audioRef = useRef(breathAudioEnabled);
+
+  hapticRef.current = hapticEnabled;
+  audioRef.current = breathAudioEnabled;
 
   useEffect(() => {
-    hapticGuideRef.current = hapticGuide;
-  }, [hapticGuide]);
+    hapticRef.current = hapticEnabled;
+  }, [hapticEnabled]);
+
+  useEffect(() => {
+    audioRef.current = breathAudioEnabled;
+  }, [breathAudioEnabled]);
 
   const applyCircleVisual = useCallback((scale, key) => {
     const el = circleRef.current;
@@ -98,25 +117,24 @@ function RespiroTool() {
   useEffect(() => {
     if (!isRunning) {
       lastFrameRef.current = null;
+      lastPhaseRef.current = null;
       return undefined;
     }
 
     let rafId = 0;
 
-    const triggerPhaseHaptic = (key) => {
-      if (!hapticGuideRef.current) return;
-      if (key === 'inhale1') safeVibrate(18);
-      else if (key === 'inhale2') safeVibrate([14, 40, 14]);
-      else if (key === 'exhale') safeVibrate(28);
+    const firePhaseCues = (key) => {
+      triggerBreathPhaseHaptic(key, hapticRef.current);
+      triggerBreathAudioCue(key, audioRef.current);
     };
 
     const initial = getBreathState(elapsedMsRef.current);
     applyCircleVisual(initial.scale, initial.phaseKey);
-    if (lastPhaseKeyRef.current !== initial.phaseKey) {
-      lastPhaseKeyRef.current = initial.phaseKey;
+    if (lastPhaseRef.current !== initial.phaseKey) {
+      lastPhaseRef.current = initial.phaseKey;
       setPhaseKey(initial.phaseKey);
       setPhaseLabel(initial.label);
-      triggerPhaseHaptic(initial.phaseKey);
+      firePhaseCues(initial.phaseKey);
     }
 
     const tick = (now) => {
@@ -137,11 +155,11 @@ function RespiroTool() {
       const state = getBreathState(nextElapsed);
       applyCircleVisual(state.scale, state.phaseKey);
 
-      if (lastPhaseKeyRef.current !== state.phaseKey) {
-        lastPhaseKeyRef.current = state.phaseKey;
+      if (lastPhaseRef.current !== state.phaseKey) {
+        lastPhaseRef.current = state.phaseKey;
         setPhaseKey(state.phaseKey);
         setPhaseLabel(state.label);
-        triggerPhaseHaptic(state.phaseKey);
+        firePhaseCues(state.phaseKey);
       }
 
       rafId = window.requestAnimationFrame(tick);
@@ -152,42 +170,55 @@ function RespiroTool() {
     return () => {
       window.cancelAnimationFrame(rafId);
       lastFrameRef.current = null;
+      lastPhaseRef.current = null;
     };
   }, [isRunning, applyCircleVisual]);
 
   const handleToggleRun = () => {
-    triggerHaptic(8);
-    setHasStarted(true);
-    setIsRunning((prev) => !prev);
+    triggerTapHaptic(hapticRef.current);
+    if (!isRunning) {
+      unlockAudioContext();
+      setHasStarted(true);
+      setIsRunning(true);
+    } else {
+      lastPhaseRef.current = null;
+      setIsRunning(false);
+    }
   };
 
   const handleReset = () => {
-    triggerHaptic(8);
+    triggerTapHaptic(hapticRef.current);
     setIsRunning(false);
     setHasStarted(false);
     elapsedMsRef.current = 0;
-    lastPhaseKeyRef.current = 'idle';
+    lastPhaseRef.current = null;
     setPhaseKey('idle');
     setPhaseLabel('SOSPIRO FISIOLOGICO 2+1');
     setCycles(0);
     applyCircleVisual(0.35, 'idle');
   };
 
-  const handleToggleHapticGuide = () => {
-    setHapticGuide((prev) => {
-      const next = !prev;
-      savePrefs({ breathHaptics: next });
-      if (next) safeVibrate(14);
-      return next;
-    });
+  const handleClickHapticToggle = () => {
+    onToggleHaptic();
+  };
+
+  const handleClickAudioToggle = () => {
+    const nextAudio = !audioRef.current;
+    if (nextAudio) {
+      unlockAudioContext();
+      if (!isRunning) {
+        triggerBreathAudioCue('inhale1', true);
+      }
+    }
+    onToggleAudio();
   };
 
   return (
-    <div className="flex flex-col items-center gap-4 pt-1">
-      {/* Testo fase fissa in altezza per evitare salti di layout */}
-      <div className="min-h-[32px] flex items-center justify-center text-center px-2">
+    <div className="flex flex-col items-center gap-3.5 pt-1">
+      {/* Testo fase fissa in altezza + contatore cicli discreto */}
+      <div className="w-full flex items-center justify-between gap-2 px-1 min-h-[28px]">
         <p
-          className={`text-sm font-mono font-semibold tracking-[0.16em] uppercase transition-opacity duration-300 ${
+          className={`text-xs sm:text-sm font-mono font-semibold tracking-[0.14em] uppercase transition-opacity duration-300 ${
             phaseKey === 'inhale2'
               ? 'text-[#38bdf8]'
               : phaseKey === 'idle'
@@ -197,10 +228,13 @@ function RespiroTool() {
         >
           {phaseLabel}
         </p>
+        <span className="shrink-0 px-2.5 py-0.5 rounded-full bg-slate-900/80 border border-slate-800 text-[11px] font-mono text-slate-300 tabular-nums">
+          Cicli: {cycles}
+        </span>
       </div>
 
       {/* Visualizzatore circolare minimale */}
-      <div className="relative flex items-center justify-center w-52 h-52 select-none">
+      <div className="relative flex items-center justify-center w-48 h-48 select-none">
         <div
           aria-hidden="true"
           className="absolute inset-0 rounded-full border border-slate-800/80"
@@ -217,7 +251,7 @@ function RespiroTool() {
             opacity: 0.55,
             willChange: 'transform, opacity',
           }}
-          className="w-48 h-48 rounded-full bg-gradient-to-br from-[#14b8a6]/85 via-[#14b8a6]/50 to-[#38bdf8]/40 border border-[#14b8a6]/50 shadow-[0_0_48px_rgba(20,184,166,0.28)]"
+          className="w-44 h-44 rounded-full bg-gradient-to-br from-[#14b8a6]/85 via-[#14b8a6]/50 to-[#38bdf8]/40 border border-[#14b8a6]/50 shadow-[0_0_48px_rgba(20,184,166,0.28)]"
         />
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <span className="text-[11px] font-mono tracking-[0.2em] uppercase text-slate-100/85">
@@ -263,36 +297,62 @@ function RespiroTool() {
         )}
       </div>
 
-      {/* Contatore cicli + Guida aptica */}
+      {/* Toggle Aptica + Audio Soft */}
       <div className="w-full grid grid-cols-2 gap-2.5">
-        <div className="min-h-[52px] px-3.5 rounded-2xl border border-slate-800/90 bg-slate-900/65 flex items-center justify-between">
-          <span className="text-[11px] font-mono tracking-wider uppercase text-slate-400">
-            Cicli
-          </span>
-          <span className="text-base font-mono font-semibold text-slate-100 tabular-nums">
-            {cycles}
-          </span>
-        </div>
-
         <button
           type="button"
-          onClick={handleToggleHapticGuide}
-          aria-pressed={hapticGuide}
-          className="select-none min-h-[52px] px-3.5 rounded-2xl border border-slate-800/90 bg-slate-900/65 hover:border-slate-700 active:scale-[0.985] transition-all flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6]"
+          onClick={handleClickHapticToggle}
+          aria-pressed={hapticEnabled}
+          className={`select-none min-h-[52px] px-3 rounded-2xl border transition-all active:scale-[0.985] flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
+            hapticEnabled
+              ? 'border-[#14b8a6]/40 bg-[#14b8a6]/10'
+              : 'border-slate-800/90 bg-slate-900/65 hover:border-slate-700'
+          }`}
         >
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider uppercase text-slate-300">
-            <Vibrate className="w-3.5 h-3.5 text-[#14b8a6]" />
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider uppercase text-slate-200">
+            <Vibrate className="w-3.5 h-3.5 text-[#14b8a6] shrink-0" />
             Aptica
           </span>
           <span
             className={`text-[11px] font-mono font-semibold uppercase ${
-              hapticGuide ? 'text-[#14b8a6]' : 'text-slate-500'
+              hapticEnabled ? 'text-[#14b8a6]' : 'text-slate-500'
             }`}
           >
-            {hapticGuide ? 'ON' : 'OFF'}
+            {hapticEnabled ? 'ON' : 'OFF'}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          onClick={handleClickAudioToggle}
+          aria-pressed={breathAudioEnabled}
+          className={`select-none min-h-[52px] px-3 rounded-2xl border transition-all active:scale-[0.985] flex items-center justify-between gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#38bdf8] ${
+            breathAudioEnabled
+              ? 'border-[#38bdf8]/40 bg-[#38bdf8]/10'
+              : 'border-slate-800/90 bg-slate-900/65 hover:border-slate-700'
+          }`}
+        >
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-mono tracking-wider uppercase text-slate-200">
+            <Headphones className="w-3.5 h-3.5 text-[#38bdf8] shrink-0" />
+            Audio Soft
+          </span>
+          <span
+            className={`text-[11px] font-mono font-semibold uppercase ${
+              breathAudioEnabled ? 'text-[#38bdf8]' : 'text-slate-500'
+            }`}
+          >
+            {breathAudioEnabled ? 'ON' : 'OFF'}
           </span>
         </button>
       </div>
+
+      {!supportsTimerVibration && (
+        <p className="w-full text-xs text-slate-400 leading-relaxed px-1">
+          Su iPhone/PC il sistema consente il feedback tattile sui tocchi, ma
+          blocca la vibrazione automatica nei timer (usa Audio Soft per la guida
+          ad occhi chiusi).
+        </p>
+      )}
     </div>
   );
 }
@@ -338,7 +398,7 @@ function createStroopStimulus(previous = null) {
   return { word, ink };
 }
 
-function FocusTool() {
+function FocusTool({ hapticEnabled }) {
   const [mode, setMode] = useState('grid');
 
   // Stato Griglia 1-16
@@ -365,7 +425,7 @@ function FocusTool() {
   const handleGridTap = (num) => {
     if (gridCompleted || num !== nextNumber) return;
 
-    triggerHaptic(8);
+    triggerTapHaptic(hapticEnabled);
     const now = Date.now();
 
     if (num === 1) {
@@ -386,7 +446,7 @@ function FocusTool() {
   };
 
   const handleNewGrid = () => {
-    triggerHaptic(8);
+    triggerTapHaptic(hapticEnabled);
     setGridNumbers(createShuffledGrid());
     setNextNumber(1);
     setGridStartAt(null);
@@ -396,7 +456,7 @@ function FocusTool() {
 
   const handleStroopTap = (colorId) => {
     if (colorId !== stimulus.ink.id) return;
-    triggerHaptic(8);
+    triggerTapHaptic(hapticEnabled);
     setStroopScore((prev) => prev + 1);
     setStimulus((prev) => createStroopStimulus(prev));
   };
@@ -567,13 +627,13 @@ const SOMATIC_SWITCHES = [
   },
 ];
 
-function SwitchTool() {
+function SwitchTool({ hapticEnabled }) {
   const [checkedMap, setCheckedMap] = useState({});
 
   const completedCount = Object.values(checkedMap).filter(Boolean).length;
 
   const toggleCard = (id) => {
-    triggerHaptic(8);
+    triggerTapHaptic(hapticEnabled);
     setCheckedMap((prev) => ({
       ...prev,
       [id]: !prev[id],
@@ -581,7 +641,7 @@ function SwitchTool() {
   };
 
   const resetAll = () => {
-    triggerHaptic(8);
+    triggerTapHaptic(hapticEnabled);
     setCheckedMap({});
   };
 
@@ -1023,6 +1083,12 @@ export default function Level1Reset() {
     () => loadPrefs().defaultResetTab
   );
   const [activeTab, setActiveTab] = useState(() => loadPrefs().defaultResetTab);
+  const [hapticEnabled, setHapticEnabled] = useState(
+    () => loadPrefs().hapticEnabled
+  );
+  const [breathAudioEnabled, setBreathAudioEnabled] = useState(
+    () => loadPrefs().breathAudioEnabled
+  );
   const [pinNotice, setPinNotice] = useState(false);
 
   const noticeTimeoutRef = useRef(null);
@@ -1036,8 +1102,24 @@ export default function Level1Reset() {
   }, []);
 
   const handleSelectTab = (tabId) => {
-    triggerHaptic(6);
+    triggerTapHaptic(hapticEnabled);
     setActiveTab(tabId);
+  };
+
+  const handleToggleHaptic = () => {
+    const nextValue = !hapticEnabled;
+    const updated = savePrefs({ hapticEnabled: nextValue });
+    setHapticEnabled(updated.hapticEnabled);
+    if (nextValue) {
+      triggerTapHaptic(true, [35, 50, 35]);
+    }
+  };
+
+  const handleToggleAudio = () => {
+    const nextValue = !breathAudioEnabled;
+    const updated = savePrefs({ breathAudioEnabled: nextValue });
+    setBreathAudioEnabled(updated.breathAudioEnabled);
+    triggerTapHaptic(hapticEnabled);
   };
 
   const handlePinDefault = () => {
@@ -1127,9 +1209,16 @@ export default function Level1Reset() {
 
       {/* Contenuto dello strumento attivo */}
       <div role="tabpanel">
-        {activeTab === 'respiro' && <RespiroTool />}
-        {activeTab === 'focus' && <FocusTool />}
-        {activeTab === 'switch' && <SwitchTool />}
+        {activeTab === 'respiro' && (
+          <RespiroTool
+            hapticEnabled={hapticEnabled}
+            breathAudioEnabled={breathAudioEnabled}
+            onToggleHaptic={handleToggleHaptic}
+            onToggleAudio={handleToggleAudio}
+          />
+        )}
+        {activeTab === 'focus' && <FocusTool hapticEnabled={hapticEnabled} />}
+        {activeTab === 'switch' && <SwitchTool hapticEnabled={hapticEnabled} />}
         {activeTab === 'curva' && <CurvaTool />}
       </div>
     </section>

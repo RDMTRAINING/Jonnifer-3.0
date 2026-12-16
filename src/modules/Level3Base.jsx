@@ -7,6 +7,7 @@ import {
   Compass,
   Check,
   Vibrate,
+  Headphones,
   Bookmark,
   Lock,
   RotateCcw,
@@ -19,9 +20,14 @@ import {
   loadPrefs,
   savePrefs,
   resetPrefs,
-  safeVibrate,
   triggerHaptic,
 } from '../utils/storage';
+import {
+  supportsTimerVibration,
+  triggerTapHaptic,
+  unlockAudioContext,
+  triggerBreathAudioCue,
+} from '../utils/haptics';
 
 const LAB_TABS = [
   { id: 'sistema', label: 'Sistema' },
@@ -334,6 +340,7 @@ function SetupTab({
   prefs,
   onSelectDefaultResetTab,
   onToggleHaptics,
+  onToggleBreathAudio,
   onSelectAnchorPreset,
   onSaveCustomAnchor,
   onConfirmResetAll,
@@ -391,7 +398,8 @@ function SetupTab({
     onSaveCustomAnchor(trimmed);
   };
 
-  const hapticsEnabled = Boolean(prefs.haptics && prefs.breathHaptics);
+  const hapticEnabled = Boolean(prefs.hapticEnabled);
+  const breathAudioEnabled = Boolean(prefs.breathAudioEnabled);
 
   return (
     <div className="flex flex-col gap-3.5 pt-1">
@@ -439,7 +447,7 @@ function SetupTab({
         </div>
       </div>
 
-      {/* Sezione B — Feedback Aptico */}
+      {/* Sezione B — Feedback Aptico e Audio Soft */}
       <div className="rounded-2xl p-4 border border-slate-800 bg-slate-900/80 flex flex-col gap-2.5">
         <div className="flex items-center gap-2">
           <Vibrate className="w-4 h-4 text-[#818cf8]" />
@@ -451,10 +459,10 @@ function SetupTab({
         <button
           type="button"
           role="switch"
-          aria-checked={hapticsEnabled}
+          aria-checked={hapticEnabled}
           onClick={onToggleHaptics}
           className={`select-none w-full min-h-[54px] px-4 rounded-xl border transition-all duration-150 active:scale-[0.985] flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366f1] ${
-            hapticsEnabled
+            hapticEnabled
               ? 'border-[#6366f1]/45 bg-[#6366f1]/14'
               : 'border-slate-800 bg-slate-950/80'
           }`}
@@ -464,12 +472,46 @@ function SetupTab({
           </span>
           <span
             className={`shrink-0 px-3 py-1 rounded-lg text-[11px] font-mono font-semibold uppercase tracking-wider border ${
-              hapticsEnabled
+              hapticEnabled
                 ? 'bg-[#6366f1] border-[#818cf8] text-slate-50'
                 : 'bg-slate-900 border-slate-700 text-slate-400'
             }`}
           >
-            {hapticsEnabled ? 'ON' : 'OFF'}
+            {hapticEnabled ? 'ON' : 'OFF'}
+          </span>
+        </button>
+
+        {!supportsTimerVibration && (
+          <p className="text-xs text-slate-400 leading-relaxed px-0.5">
+            Su iPhone/PC il sistema consente il feedback tattile sui tocchi, ma
+            blocca la vibrazione automatica nei timer (usa Audio Soft per la
+            guida ad occhi chiusi).
+          </p>
+        )}
+
+        <button
+          type="button"
+          role="switch"
+          aria-checked={breathAudioEnabled}
+          onClick={onToggleBreathAudio}
+          className={`select-none w-full min-h-[54px] px-4 rounded-xl border transition-all duration-150 active:scale-[0.985] flex items-center justify-between gap-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366f1] ${
+            breathAudioEnabled
+              ? 'border-[#14b8a6]/45 bg-[#14b8a6]/12'
+              : 'border-slate-800 bg-slate-950/80'
+          }`}
+        >
+          <span className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-200 text-left">
+            <Headphones className="w-4 h-4 text-[#14b8a6] shrink-0" />
+            Audio Soft in Respiro (occhi chiusi)
+          </span>
+          <span
+            className={`shrink-0 px-3 py-1 rounded-lg text-[11px] font-mono font-semibold uppercase tracking-wider border ${
+              breathAudioEnabled
+                ? 'bg-[#14b8a6] border-[#2dd4bf] text-slate-950'
+                : 'bg-slate-900 border-slate-700 text-slate-400'
+            }`}
+          >
+            {breathAudioEnabled ? 'ON' : 'OFF'}
           </span>
         </button>
       </div>
@@ -632,17 +674,23 @@ export default function Level3Base({
   };
 
   const handleToggleHaptics = () => {
-    setLocalPrefs((current) => {
-      const nextValue = !(current.haptics && current.breathHaptics);
-      const updated = savePrefs({
-        haptics: nextValue,
-        breathHaptics: nextValue,
-      });
-      if (nextValue) {
-        safeVibrate(14);
-      }
-      return updated;
-    });
+    const nextValue = !localPrefs.hapticEnabled;
+    const updated = savePrefs({ hapticEnabled: nextValue });
+    setLocalPrefs(updated);
+    if (nextValue) {
+      triggerTapHaptic(true, [35, 50, 35]);
+    }
+  };
+
+  const handleToggleBreathAudio = () => {
+    const nextValue = !localPrefs.breathAudioEnabled;
+    const updated = savePrefs({ breathAudioEnabled: nextValue });
+    setLocalPrefs(updated);
+    if (nextValue) {
+      unlockAudioContext();
+      triggerBreathAudioCue('inhale1', true);
+    }
+    triggerTapHaptic(updated.hapticEnabled, 25);
   };
 
   const handleIncrementRecalibrations = () => {
@@ -765,6 +813,7 @@ export default function Level3Base({
             prefs={localPrefs}
             onSelectDefaultResetTab={handleSelectDefaultResetTab}
             onToggleHaptics={handleToggleHaptics}
+            onToggleBreathAudio={handleToggleBreathAudio}
             onSelectAnchorPreset={handleSelectAnchorPreset}
             onSaveCustomAnchor={handleSaveCustomAnchor}
             onConfirmResetAll={handleConfirmResetAll}

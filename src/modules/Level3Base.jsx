@@ -36,10 +36,14 @@ const LAB_TABS = [
 ];
 
 const RESET_TAB_OPTIONS = [
-  { id: 'respiro', label: 'Respiro' },
+  { id: 'breath', label: 'Respiro' },
   { id: 'focus', label: 'Focus' },
+  { id: 'eyes', label: 'Occhi' },
+  { id: 'grounding', label: '5-4-3-2-1' },
+  { id: 'tapping', label: 'Ritmo' },
+  { id: 'noise', label: 'Audio' },
   { id: 'switch', label: 'Switch' },
-  { id: 'curva', label: 'Curva' },
+  { id: 'curve', label: 'Curva' },
 ];
 
 const HARDWARE_CARDS = [
@@ -425,7 +429,7 @@ function SetupTab({
           Rapido.
         </p>
 
-        <div className="grid grid-cols-2 gap-2">
+        <div className="grid grid-cols-4 gap-1.5">
           {RESET_TAB_OPTIONS.map((tab) => {
             const isSelected = prefs.defaultResetTab === tab.id;
             return (
@@ -434,13 +438,15 @@ function SetupTab({
                 type="button"
                 onClick={() => onSelectDefaultResetTab(tab.id)}
                 aria-pressed={isSelected}
-                className={`select-none min-h-[48px] px-3 rounded-xl border text-xs font-semibold tracking-wider uppercase transition-all duration-150 active:scale-[0.985] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366f1] ${
+                className={`select-none min-h-[44px] py-1.5 px-1 rounded-xl border text-[11px] font-semibold flex items-center justify-center transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#6366f1] ${
                   isSelected
-                    ? 'border-[#6366f1]/55 bg-[#6366f1]/22 text-slate-50'
-                    : 'border-slate-800 bg-slate-950/75 text-slate-300 hover:border-slate-700'
+                    ? 'border-[#6366f1] bg-[#6366f1]/22 text-indigo-200'
+                    : 'border-slate-800 bg-slate-950/75 text-slate-400 hover:text-slate-200 hover:border-slate-700'
                 }`}
               >
-                {tab.label}
+                <span className="leading-none truncate max-w-full">
+                  {tab.label}
+                </span>
               </button>
             );
           })}

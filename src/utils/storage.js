@@ -2,7 +2,27 @@ import { triggerTapHaptic } from './haptics.js';
 
 const STORAGE_KEY = 'jonnifer_v3_prefs';
 
-export const RESET_TABS = Object.freeze(['respiro', 'focus', 'switch', 'curva']);
+export const RESET_TABS = Object.freeze([
+  'breath',
+  'focus',
+  'eyes',
+  'grounding',
+  'tapping',
+  'noise',
+  'switch',
+  'curve',
+]);
+
+const LEGACY_RESET_TAB_MAP = Object.freeze({
+  respiro: 'breath',
+  curva: 'curve',
+});
+
+export function resolveResetTab(tabId) {
+  if (typeof tabId !== 'string') return 'breath';
+  const mapped = LEGACY_RESET_TAB_MAP[tabId] || tabId;
+  return RESET_TABS.includes(mapped) ? mapped : 'breath';
+}
 
 export const ANCHOR_PRESETS = Object.freeze([
   {
@@ -28,7 +48,7 @@ export const DEFAULT_PREFS = Object.freeze({
   breathAudioEnabled: false,
   haptics: true,
   breathHaptics: true,
-  defaultResetTab: 'respiro',
+  defaultResetTab: 'breath',
   recalibrationsCount: 0,
   anchorPresetId: 'none',
   anchorText: '',
@@ -40,9 +60,7 @@ export const DEFAULT_PREFS = Object.freeze({
 function normalizePrefs(rawPrefs = {}) {
   const merged = { ...DEFAULT_PREFS, ...rawPrefs };
 
-  if (!RESET_TABS.includes(merged.defaultResetTab)) {
-    merged.defaultResetTab = DEFAULT_PREFS.defaultResetTab;
-  }
+  merged.defaultResetTab = resolveResetTab(merged.defaultResetTab);
 
   // Unifica hapticEnabled con eventuali chiavi legacy (haptics / breathHaptics)
   let resolvedHaptic = DEFAULT_PREFS.hapticEnabled;

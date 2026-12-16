@@ -11,6 +11,7 @@ const SILENT_WAV_DATA_URI =
 let iosSwitchLabel = null;
 let sharedAudioContext = null;
 let iosSilentAudioEl = null;
+let iosSilentKeepAliveEl = null;
 
 /**
  * Monta una sola volta nel DOM uno switch WebKit nascosto (<input type="checkbox" switch />)
@@ -194,6 +195,50 @@ export function unlockIOSAudio() {
 
 // Alias retrocompatibile
 export const unlockAudioContext = unlockIOSAudio;
+
+/**
+ * Mantiene attiva una micro-traccia silenziosa su <audio loop playsInline>
+ * durante il ciclo di Respiro con Audio Soft attivo, così iOS mantiene la
+ * sessione hardware "playback" e riproduce i toni anche con Silenzioso attivo.
+ */
+export function startSilentPlaybackKeepAlive() {
+  if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+    try {
+      navigator.audioSession.type = 'playback';
+    } catch {
+      // No-op
+    }
+  }
+
+  if (typeof document === 'undefined') return;
+  try {
+    if (!iosSilentKeepAliveEl) {
+      const audio = document.createElement('audio');
+      audio.src = SILENT_WAV_DATA_URI;
+      audio.loop = true;
+      audio.setAttribute('playsinline', '');
+      audio.playsInline = true;
+      audio.preload = 'auto';
+      iosSilentKeepAliveEl = audio;
+    }
+    const p = iosSilentKeepAliveEl.play();
+    if (p && typeof p.catch === 'function') {
+      p.catch(() => {});
+    }
+  } catch {
+    // No-op
+  }
+}
+
+export function stopSilentPlaybackKeepAlive() {
+  if (!iosSilentKeepAliveEl) return;
+  try {
+    iosSilentKeepAliveEl.pause();
+    iosSilentKeepAliveEl.currentTime = 0;
+  } catch {
+    // No-op
+  }
+}
 
 /**
  * Riproduce un tono triangolare filtrato lowpass a 1100 Hz con inviluppo morbido anti-click.

@@ -54,7 +54,7 @@ export default function HomeView({
               Reset Rapido
             </h1>
             <p className="text-sm text-slate-300/90 leading-relaxed">
-              Stabilizzazione immediata
+              Strumenti immediati per calmare il picco
             </p>
           </div>
 
@@ -67,7 +67,7 @@ export default function HomeView({
         </div>
       </button>
 
-      {/* Card 02 — Onda Media */}
+      {/* Card 02 — Guida & Segnali */}
       <button
         type="button"
         onClick={() => onNavigate('wave')}
@@ -76,7 +76,7 @@ export default function HomeView({
         <div className="relative flex flex-col justify-between h-full gap-3.5">
           <div className="flex items-center justify-between">
             <span className="inline-flex items-center gap-2 px-2.5 py-1 rounded-full bg-[#f59e0b]/12 border border-[#f59e0b]/25 text-[11px] font-mono font-medium tracking-[0.16em] text-[#f59e0b] uppercase">
-              02 · Continuo
+              02 · Guida
             </span>
             <span className="flex items-center justify-center w-10 h-10 rounded-2xl bg-[#f59e0b]/12 border border-[#f59e0b]/25 text-[#f59e0b]">
               <Waves className="w-5 h-5" strokeWidth={1.9} />
@@ -86,10 +86,10 @@ export default function HomeView({
           <div className="flex items-end justify-between gap-3">
             <div className="space-y-0.5">
               <h2 className="text-xl font-semibold tracking-tight text-slate-100">
-                Onda Media
+                Guida &amp; Segnali
               </h2>
               <p className="text-sm text-slate-400">
-                Gestione carico in corso
+                Spiegazioni di cosa senti, test rapido e situazioni
               </p>
             </div>
             <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500 group-hover:text-[#f59e0b] transition-colors mb-1" />
@@ -119,7 +119,7 @@ export default function HomeView({
                 Base Lab
               </h2>
               <p className="text-sm text-slate-400">
-                Strumenti e calibrazione
+                Come funziona il corpo, tenuta e frasi
               </p>
             </div>
             <ArrowUpRight className="w-4 h-4 shrink-0 text-slate-500 group-hover:text-[#6366f1] transition-colors mb-1" />

@@ -23,7 +23,14 @@ import {
   unlockIOSAudio,
   playAudioTestCue,
   triggerBreathAudioCue,
+  startSilentPlaybackKeepAlive,
+  stopSilentPlaybackKeepAlive,
 } from '../utils/haptics';
+import {
+  NOISE_TIMBRES,
+  NOISE_LEVELS,
+  getNoiseWavUrl,
+} from '../utils/noisePlayer';
 
 const TABS = [
   // Riga 1
@@ -182,6 +189,7 @@ function RespiroTool({
       window.cancelAnimationFrame(rafId);
       lastFrameRef.current = null;
       lastPhaseRef.current = null;
+      stopSilentPlaybackKeepAlive();
     };
   }, [isRunning, applyCircleVisual]);
 
@@ -189,16 +197,21 @@ function RespiroTool({
     triggerTapHaptic(hapticRef.current);
     if (!isRunning) {
       unlockIOSAudio();
+      if (audioRef.current) {
+        startSilentPlaybackKeepAlive();
+      }
       setHasStarted(true);
       setIsRunning(true);
     } else {
       lastPhaseRef.current = null;
+      stopSilentPlaybackKeepAlive();
       setIsRunning(false);
     }
   };
 
   const handleReset = () => {
     triggerTapHaptic(hapticRef.current);
+    stopSilentPlaybackKeepAlive();
     setIsRunning(false);
     setHasStarted(false);
     elapsedMsRef.current = 0;
@@ -213,7 +226,12 @@ function RespiroTool({
     const nextAudio = !audioRef.current;
     if (nextAudio) {
       unlockIOSAudio();
+      if (isRunning) {
+        startSilentPlaybackKeepAlive();
+      }
       playAudioTestCue();
+    } else {
+      stopSilentPlaybackKeepAlive();
     }
     onToggleAudio();
   };
@@ -1099,13 +1117,13 @@ const TAPPING_END_BPM = 50;
 function TappingTool({ hapticEnabled }) {
   const [isRunning, setIsRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
-  const [activeSide, setActiveSide] = useState('left');
+  const [wave, setWave] = useState(0); // 0 = SX pieno, 1 = DX pieno
   const [syncedTaps, setSyncedTaps] = useState(0);
 
   const elapsedRef = useRef(0);
-  const beatPhaseRef = useRef(0);
-  const sideRef = useRef('left');
-  const tappedBeatRef = useRef(false);
+  const phaseRef = useRef(-Math.PI / 2); // sin(-PI/2) = -1 -> wave = 0 (parte su SX)
+  const activeSideRef = useRef('left');
+  const tappedHalfRef = useRef(false);
   const lastFrameRef = useRef(null);
 
   useEffect(() => {
@@ -1135,13 +1153,14 @@ function TappingTool({ hapticEnabled }) {
         (TAPPING_START_BPM - TAPPING_END_BPM) *
           (nextElapsed / TAPPING_DURATION_SEC);
 
-      beatPhaseRef.current += deltaSec * (currentBpm / 60);
-      if (beatPhaseRef.current >= 1) {
-        beatPhaseRef.current %= 1;
-        const nextSide = sideRef.current === 'left' ? 'right' : 'left';
-        sideRef.current = nextSide;
-        tappedBeatRef.current = false;
-        setActiveSide(nextSide);
+      phaseRef.current += deltaSec * (currentBpm / 60) * Math.PI;
+      const nextWave = (Math.sin(phaseRef.current) + 1) / 2;
+      setWave(nextWave);
+
+      const nextSide = nextWave < 0.5 ? 'left' : 'right';
+      if (nextSide !== activeSideRef.current) {
+        activeSideRef.current = nextSide;
+        tappedHalfRef.current = false;
       }
 
       if (nextElapsed >= TAPPING_DURATION_SEC) {
@@ -1166,11 +1185,21 @@ function TappingTool({ hapticEnabled }) {
   );
   const remainingSec = Math.max(0, Math.ceil(TAPPING_DURATION_SEC - elapsedSec));
 
+  const leftGlow = isRunning ? Math.pow(1 - wave, 1.35) : 0;
+  const rightGlow = isRunning ? Math.pow(wave, 1.35) : 0;
+
+  const getPadStyle = (glow) => ({
+    borderColor: `rgba(20, 184, 166, ${(0.15 + 0.85 * glow).toFixed(3)})`,
+    boxShadow: `0 0 ${(32 * glow).toFixed(1)}px rgba(20, 184, 166, ${(0.55 * glow).toFixed(3)}), inset 0 0 ${(24 * glow).toFixed(1)}px rgba(20, 184, 166, ${(0.28 * glow).toFixed(3)})`,
+    background: `radial-gradient(circle at center, rgba(20, 184, 166, ${(0.24 * glow).toFixed(3)}) 0%, rgba(15, 23, 42, 0.82) 78%)`,
+    color: glow > 0.35 ? `rgba(94, 234, 212, ${(0.65 + 0.35 * glow).toFixed(3)})` : '#64748b',
+  });
+
   const handlePadTap = (side) => {
-    if (!isRunning || side !== sideRef.current) return;
+    if (!isRunning || side !== activeSideRef.current) return;
     triggerTapHaptic(hapticEnabled, 25);
-    if (!tappedBeatRef.current) {
-      tappedBeatRef.current = true;
+    if (!tappedHalfRef.current) {
+      tappedHalfRef.current = true;
       setSyncedTaps((prev) => prev + 1);
     }
   };
@@ -1179,11 +1208,11 @@ function TappingTool({ hapticEnabled }) {
     triggerTapHaptic(hapticEnabled);
     if (elapsedRef.current >= TAPPING_DURATION_SEC) {
       elapsedRef.current = 0;
-      beatPhaseRef.current = 0;
-      sideRef.current = 'left';
-      tappedBeatRef.current = false;
+      phaseRef.current = -Math.PI / 2;
+      activeSideRef.current = 'left';
+      tappedHalfRef.current = false;
       setElapsedSec(0);
-      setActiveSide('left');
+      setWave(0);
       setSyncedTaps(0);
       setIsRunning(true);
       return;
@@ -1195,11 +1224,11 @@ function TappingTool({ hapticEnabled }) {
     triggerTapHaptic(hapticEnabled);
     setIsRunning(false);
     elapsedRef.current = 0;
-    beatPhaseRef.current = 0;
-    sideRef.current = 'left';
-    tappedBeatRef.current = false;
+    phaseRef.current = -Math.PI / 2;
+    activeSideRef.current = 'left';
+    tappedHalfRef.current = false;
     setElapsedSec(0);
-    setActiveSide('left');
+    setWave(0);
     setSyncedTaps(0);
   };
 
@@ -1243,35 +1272,47 @@ function TappingTool({ hapticEnabled }) {
         </div>
       </div>
 
-      {/* Due grandi pad ergonomici SX e DX (min-h 104px) */}
+      {/* Sottile barra-ponte luminosa tra i due pad (punto luce scorre con wave) */}
+      <div
+        aria-hidden="true"
+        className="relative mx-3 h-4 flex items-center select-none"
+      >
+        <div className="w-full h-[2px] rounded-full bg-slate-800/90" />
+        <div
+          style={{
+            left: `${(isRunning ? wave * 100 : 50).toFixed(2)}%`,
+            opacity: isRunning ? 0.95 : 0.35,
+            boxShadow: isRunning
+              ? '0 0 14px rgba(20, 184, 166, 0.85), 0 0 28px rgba(56, 189, 248, 0.45)'
+              : 'none',
+          }}
+          className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full bg-teal-300 border border-slate-950"
+        />
+      </div>
+
+      {/* Due grandi pad ergonomici SX e DX con cornice luminosa a dissolvenza progressiva */}
       <div className="grid grid-cols-2 gap-3">
         {[
-          { id: 'left', label: 'SX' },
-          { id: 'right', label: 'DX' },
-        ].map((pad) => {
-          const isLit = isRunning && activeSide === pad.id;
-          return (
-            <button
-              key={pad.id}
-              type="button"
-              onClick={() => handlePadTap(pad.id)}
-              className={`select-none min-h-[112px] rounded-3xl border-2 flex flex-col items-center justify-center gap-1.5 transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
-                isLit
-                  ? 'border-[#14b8a6] bg-[#14b8a6]/22 text-[#14b8a6] shadow-[0_0_28px_rgba(20,184,166,0.24)]'
-                  : 'border-slate-800 bg-slate-900/75 text-slate-500'
-              }`}
-            >
-              <Hand className="w-5 h-5" />
-              <span className="text-xl font-mono font-bold tracking-widest">
-                {pad.label}
-              </span>
-            </button>
-          );
-        })}
+          { id: 'left', label: 'SX', glow: leftGlow },
+          { id: 'right', label: 'DX', glow: rightGlow },
+        ].map((pad) => (
+          <button
+            key={pad.id}
+            type="button"
+            onClick={() => handlePadTap(pad.id)}
+            style={getPadStyle(pad.glow)}
+            className="select-none min-h-[112px] rounded-3xl border-2 flex flex-col items-center justify-center gap-1.5 active:scale-[0.97] transition-transform duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6]"
+          >
+            <Hand className="w-5 h-5" />
+            <span className="text-xl font-mono font-bold tracking-widest">
+              {pad.label}
+            </span>
+          </button>
+        ))}
       </div>
 
       <p className="text-xs text-slate-400 text-center px-2">
-        Alterna pollice sinistro e destro seguendo il pad illuminato
+        Alterna pollice sinistro e destro seguendo il respiro di luce
       </p>
 
       <div className="flex items-center gap-2.5">
@@ -1309,13 +1350,8 @@ function TappingTool({ hapticEnabled }) {
 }
 
 // ============================================================================
-// 6. AUDIO — Scudo Acustico Brown Noise Web Audio
+// 6. AUDIO — Scudo Acustico HTML5 <audio> PCM WAV (Compatibile iPhone Silenzioso)
 // ============================================================================
-
-const NOISE_FILTERS = [
-  { id: 'deep', label: 'Profondo 420Hz', freq: 420 },
-  { id: 'soft', label: 'Morbido 720Hz', freq: 720 },
-];
 
 const NOISE_TIMERS = [
   { id: 'continuous', label: 'Continuo', seconds: 0 },
@@ -1323,263 +1359,142 @@ const NOISE_TIMERS = [
   { id: '5m', label: '5 min', seconds: 300 },
 ];
 
-function createBrownNoiseBuffer(ctx) {
-  const durationSec = 4;
-  const sampleRate = ctx.sampleRate || 44100;
-  const length = sampleRate * durationSec;
-  const buffer = ctx.createBuffer(1, length, sampleRate);
-  const data = buffer.getChannelData(0);
-
-  let lastOut = 0;
-  for (let i = 0; i < length; i += 1) {
-    const white = Math.random() * 2 - 1;
-    lastOut = (lastOut + 0.02 * white) / 1.02;
-    data[i] = Math.max(-0.92, Math.min(0.92, lastOut * 3.4));
-  }
-
-  // Crossfade morbido sui bordi del buffer per loop continuo senza click
-  const fadeSamples = Math.min(2048, Math.floor(length / 10));
-  for (let i = 0; i < fadeSamples; i += 1) {
-    const ratio = i / fadeSamples;
-    const endIdx = length - fadeSamples + i;
-    data[endIdx] = data[endIdx] * (1 - ratio) + data[i] * ratio;
-  }
-
-  return buffer;
-}
-
-function volumePercentToGain(percent) {
-  const clamped = Math.max(10, Math.min(100, percent));
-  return Math.max(0.01, (clamped / 100) * 0.55);
-}
-
 function NoiseTool({ hapticEnabled }) {
   const [isPlaying, setIsPlaying] = useState(false);
-  const [filterId, setFilterId] = useState('deep');
-  const [volume, setVolume] = useState(45);
+  const [timbreId, setTimbreId] = useState('deep');
+  const [levelId, setLevelId] = useState('medium');
   const [timerId, setTimerId] = useState('continuous');
   const [remainingSec, setRemainingSec] = useState(0);
 
-  const audioCtxRef = useRef(null);
-  const bufferRef = useRef(null);
-  const sourceRef = useRef(null);
-  const filterRef = useRef(null);
-  const gainRef = useRef(null);
-  const stopTimeoutRef = useRef(null);
+  const audioElRef = useRef(null);
   const countdownIntervalRef = useRef(null);
 
-  const disconnectNodesImmediate = useCallback(() => {
-    if (stopTimeoutRef.current) {
-      window.clearTimeout(stopTimeoutRef.current);
-      stopTimeoutRef.current = null;
+  const clearCountdown = useCallback(() => {
+    if (countdownIntervalRef.current) {
+      window.clearInterval(countdownIntervalRef.current);
+      countdownIntervalRef.current = null;
     }
-    try {
-      if (sourceRef.current) {
-        sourceRef.current.stop();
-        sourceRef.current.disconnect();
-      }
-    } catch {
-      // Ignora se già fermato
-    }
-    try {
-      if (filterRef.current) filterRef.current.disconnect();
-    } catch {
-      // No-op
-    }
-    try {
-      if (gainRef.current) gainRef.current.disconnect();
-    } catch {
-      // No-op
-    }
-    sourceRef.current = null;
-    filterRef.current = null;
-    gainRef.current = null;
   }, []);
 
-  const stopNoiseSmooth = useCallback(() => {
-    if (countdownIntervalRef.current) {
-      window.clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
-
-    const ctx = audioCtxRef.current;
-    const gain = gainRef.current;
-
-    if (ctx && gain) {
+  const pauseAudio = useCallback(() => {
+    clearCountdown();
+    const audioEl = audioElRef.current;
+    if (audioEl) {
       try {
-        const now = ctx.currentTime;
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), now);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
-
-        if (stopTimeoutRef.current) window.clearTimeout(stopTimeoutRef.current);
-        stopTimeoutRef.current = window.setTimeout(() => {
-          disconnectNodesImmediate();
-        }, 430);
+        audioEl.pause();
       } catch {
-        disconnectNodesImmediate();
+        // No-op
       }
-    } else {
-      disconnectNodesImmediate();
     }
-
     setIsPlaying(false);
     setRemainingSec(0);
-  }, [disconnectNodesImmediate]);
+  }, [clearCountdown]);
 
   // Pulizia garantita cambiando tab o uscendo da Level1Reset
-  // (non chiude il contesto audio condiviso, ma ferma e disconnette subito i nodi)
   useEffect(() => {
+    const audioEl = audioElRef.current;
     return () => {
-      if (countdownIntervalRef.current) {
-        window.clearInterval(countdownIntervalRef.current);
-        countdownIntervalRef.current = null;
-      }
-      disconnectNodesImmediate();
-    };
-  }, [disconnectNodesImmediate]);
-
-  const startNoise = () => {
-    const ctx = unlockIOSAudio();
-    if (!ctx) return;
-
-    disconnectNodesImmediate();
-    audioCtxRef.current = ctx;
-
-    if (ctx.state !== 'running') {
-      ctx.resume().catch(() => {});
-    }
-
-    if (
-      !bufferRef.current ||
-      bufferRef.current.sampleRate !== ctx.sampleRate
-    ) {
-      bufferRef.current = createBrownNoiseBuffer(ctx);
-    }
-
-    const selectedFilter =
-      NOISE_FILTERS.find((f) => f.id === filterId) || NOISE_FILTERS[0];
-
-    const source = ctx.createBufferSource();
-    source.buffer = bufferRef.current;
-    source.loop = true;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(selectedFilter.freq, ctx.currentTime);
-    filter.Q.setValueAtTime(0.7, ctx.currentTime);
-
-    const gain = ctx.createGain();
-    const now = ctx.currentTime;
-    gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(
-      volumePercentToGain(volume),
-      now + 0.4
-    );
-
-    source.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    source.start(now);
-
-    sourceRef.current = source;
-    filterRef.current = filter;
-    gainRef.current = gain;
-
-    const timerConfig =
-      NOISE_TIMERS.find((t) => t.id === timerId) || NOISE_TIMERS[0];
-
-    if (countdownIntervalRef.current) {
-      window.clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
-    }
-
-    if (timerConfig.seconds > 0) {
-      const endAt = Date.now() + timerConfig.seconds * 1000;
-      setRemainingSec(timerConfig.seconds);
-      countdownIntervalRef.current = window.setInterval(() => {
-        const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
-        setRemainingSec(left);
-        if (left <= 0) {
-          stopNoiseSmooth();
+      clearCountdown();
+      if (audioEl) {
+        try {
+          audioEl.pause();
+        } catch {
+          // No-op
         }
-      }, 250);
-    } else {
-      setRemainingSec(0);
+      }
+    };
+  }, [clearCountdown]);
+
+  const scheduleAutoOff = useCallback(
+    (nextTimerId) => {
+      clearCountdown();
+      const cfg =
+        NOISE_TIMERS.find((t) => t.id === nextTimerId) || NOISE_TIMERS[0];
+      if (cfg.seconds > 0) {
+        const endAt = Date.now() + cfg.seconds * 1000;
+        setRemainingSec(cfg.seconds);
+        countdownIntervalRef.current = window.setInterval(() => {
+          const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
+          setRemainingSec(left);
+          if (left <= 0) {
+            pauseAudio();
+          }
+        }, 250);
+      } else {
+        setRemainingSec(0);
+      }
+    },
+    [clearCountdown, pauseAudio]
+  );
+
+  // Invocata SINCRONAMENTE dentro onClick per pieno supporto Safari iOS
+  const playTrackSync = (nextTimbre, nextLevel, nextTimer) => {
+    if (typeof navigator !== 'undefined' && 'audioSession' in navigator) {
+      try {
+        navigator.audioSession.type = 'playback';
+      } catch {
+        // No-op
+      }
     }
 
+    const audioEl = audioElRef.current;
+    if (!audioEl) return;
+
+    const wavUrl = getNoiseWavUrl(nextTimbre, nextLevel);
+    if (!wavUrl) return;
+
+    if (audioEl.src !== wavUrl) {
+      audioEl.src = wavUrl;
+    }
+    audioEl.loop = true;
+
+    const playPromise = audioEl.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {});
+    }
+
+    scheduleAutoOff(nextTimer);
     setIsPlaying(true);
   };
 
   const handleTogglePlay = () => {
     triggerTapHaptic(hapticEnabled);
     if (isPlaying) {
-      stopNoiseSmooth();
+      pauseAudio();
     } else {
-      startNoise();
+      playTrackSync(timbreId, levelId, timerId);
     }
   };
 
-  const handleFilterChange = (id) => {
+  const handleTimbreChange = (nextTimbre) => {
     triggerTapHaptic(hapticEnabled);
-    setFilterId(id);
-    const cfg = NOISE_FILTERS.find((f) => f.id === id);
-    if (cfg && filterRef.current && audioCtxRef.current) {
-      try {
-        filterRef.current.frequency.setTargetAtTime(
-          cfg.freq,
-          audioCtxRef.current.currentTime,
-          0.08
-        );
-      } catch {
-        // No-op
-      }
+    setTimbreId(nextTimbre);
+    if (isPlaying) {
+      playTrackSync(nextTimbre, levelId, timerId);
     }
   };
 
-  const handleVolumeChange = (nextVol) => {
-    setVolume(nextVol);
-    if (gainRef.current && audioCtxRef.current && isPlaying) {
-      try {
-        gainRef.current.gain.setTargetAtTime(
-          volumePercentToGain(nextVol),
-          audioCtxRef.current.currentTime,
-          0.05
-        );
-      } catch {
-        // No-op
-      }
-    }
-  };
-
-  const handleTimerChange = (id) => {
+  const handleLevelChange = (nextLevel) => {
     triggerTapHaptic(hapticEnabled);
-    setTimerId(id);
-    if (!isPlaying) return;
-
-    if (countdownIntervalRef.current) {
-      window.clearInterval(countdownIntervalRef.current);
-      countdownIntervalRef.current = null;
+    setLevelId(nextLevel);
+    if (isPlaying) {
+      playTrackSync(timbreId, nextLevel, timerId);
     }
+  };
 
-    const cfg = NOISE_TIMERS.find((t) => t.id === id) || NOISE_TIMERS[0];
-    if (cfg.seconds > 0) {
-      const endAt = Date.now() + cfg.seconds * 1000;
-      setRemainingSec(cfg.seconds);
-      countdownIntervalRef.current = window.setInterval(() => {
-        const left = Math.max(0, Math.ceil((endAt - Date.now()) / 1000));
-        setRemainingSec(left);
-        if (left <= 0) {
-          stopNoiseSmooth();
-        }
-      }, 250);
-    } else {
-      setRemainingSec(0);
+  const handleTimerChange = (nextTimer) => {
+    triggerTapHaptic(hapticEnabled);
+    setTimerId(nextTimer);
+    if (isPlaying) {
+      scheduleAutoOff(nextTimer);
     }
   };
 
   return (
     <div className="flex flex-col gap-3 pt-0.5">
+      {/* Elemento HTML5 <audio loop playsInline> reale nel DOM per iOS */}
+      <audio ref={audioElRef} loop playsInline preload="auto" className="hidden" />
+
       {/* Pulsante principale Scudo Acustico */}
       <button
         type="button"
@@ -1603,49 +1518,60 @@ function NoiseTool({ hapticEnabled }) {
         )}
       </button>
 
-      {/* Filtro Lowpass: Profondo 420Hz / Morbido 720Hz */}
-      <div className="rounded-2xl p-3.5 border border-slate-800 bg-slate-900/80 flex flex-col gap-3">
-        <div className="grid grid-cols-2 gap-2">
-          {NOISE_FILTERS.map((f) => {
-            const active = filterId === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => handleFilterChange(f.id)}
-                aria-pressed={active}
-                className={`select-none min-h-[48px] px-2 rounded-xl border text-xs font-semibold tracking-wide transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
-                  active
-                    ? 'border-[#14b8a6]/50 bg-[#14b8a6]/16 text-[#14b8a6]'
-                    : 'border-slate-800 bg-slate-950/75 text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                {f.label}
-              </button>
-            );
-          })}
+      {/* Controlli Timbro, Livello Volume e Timer */}
+      <div className="rounded-2xl p-3.5 border border-slate-800 bg-slate-900/80 flex flex-col gap-3.5">
+        {/* Selettore Timbro: Velluto Profondo | Pioggia Calma */}
+        <div className="space-y-1.5">
+          <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+            Timbro acustico
+          </span>
+          <div className="grid grid-cols-2 gap-2">
+            {NOISE_TIMBRES.map((t) => {
+              const active = timbreId === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => handleTimbreChange(t.id)}
+                  aria-pressed={active}
+                  className={`select-none min-h-[48px] px-2 rounded-xl border text-xs font-semibold tracking-wide transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
+                    active
+                      ? 'border-[#14b8a6]/55 bg-[#14b8a6]/16 text-[#14b8a6]'
+                      : 'border-slate-800 bg-slate-950/75 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
-        {/* Slider Volume 10% - 100% */}
+        {/* 3 livelli volume iOS-compatibili (codificati nel PCM WAV) */}
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs font-mono">
-            <label htmlFor="brown-noise-volume" className="text-slate-400 uppercase tracking-wider">
-              Volume
-            </label>
-            <span className="text-[#14b8a6] font-semibold tabular-nums">
-              {volume}%
-            </span>
+          <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider">
+            Intensità
+          </span>
+          <div className="grid grid-cols-3 gap-1.5">
+            {NOISE_LEVELS.map((lvl) => {
+              const active = levelId === lvl.id;
+              return (
+                <button
+                  key={lvl.id}
+                  type="button"
+                  onClick={() => handleLevelChange(lvl.id)}
+                  aria-pressed={active}
+                  className={`select-none min-h-[48px] px-1 rounded-xl border text-xs font-semibold transition-all active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
+                    active
+                      ? 'border-[#14b8a6]/55 bg-[#14b8a6]/16 text-[#14b8a6]'
+                      : 'border-slate-800 bg-slate-950/75 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {lvl.label}
+                </button>
+              );
+            })}
           </div>
-          <input
-            id="brown-noise-volume"
-            type="range"
-            min={10}
-            max={100}
-            step={1}
-            value={volume}
-            onChange={(e) => handleVolumeChange(Number(e.target.value))}
-            className="w-full h-2.5 rounded-full accent-[#14b8a6] bg-slate-950 cursor-pointer"
-          />
         </div>
 
         {/* Timer spegnimento automatico */}
@@ -1684,7 +1610,7 @@ function NoiseTool({ hapticEnabled }) {
       </div>
 
       <p className="text-xs text-slate-400 text-center px-2">
-        Ideale con cuffie per isolare i rumori esterni
+        Funziona anche con Silenzioso attivo · Ideale con cuffie
       </p>
     </div>
   );

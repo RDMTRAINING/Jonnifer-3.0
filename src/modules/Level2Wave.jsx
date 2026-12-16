@@ -1482,7 +1482,7 @@ function AntiLoopTab() {
 }
 
 // ============================================================================
-// CONTENITORE PRINCIPALE — LEVEL 2 ONDA MEDIA (4 TAB)
+// CONTENITORE PRINCIPALE — LEVEL 2 GUIDA & SEGNALI (4 TAB)
 // ============================================================================
 
 export default function Level2Wave() {
@@ -1495,13 +1495,19 @@ export default function Level2Wave() {
 
   return (
     <section
-      aria-label="Modalità 02 — Onda Media"
+      aria-label="Modalità 02 — Guida & Segnali"
       className="flex flex-col gap-3 pt-0.5 pb-2"
     >
+      <div className="flex items-center justify-between px-0.5">
+        <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.18em] text-amber-400">
+          Guida &amp; Segnali
+        </span>
+      </div>
+
       {/* Barra superiore a 4 tab su singola riga */}
       <div
         role="tablist"
-        aria-label="Strumenti Onda Media"
+        aria-label="Strumenti Guida & Segnali"
         className="grid grid-cols-4 gap-1.5 p-1 rounded-2xl bg-slate-900/90 border border-slate-800/90"
       >
         {WAVE_TABS.map((tab) => {

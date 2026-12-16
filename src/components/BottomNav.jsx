@@ -19,7 +19,7 @@ const NAV_ITEMS = [
   },
   {
     id: 'wave',
-    label: 'Onda',
+    label: 'Guida',
     icon: Waves,
     activeText: 'text-[#f59e0b]',
     activeBar: 'bg-[#f59e0b]',

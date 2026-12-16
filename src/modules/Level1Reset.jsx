@@ -20,7 +20,8 @@ import {
   supportsTimerVibration,
   triggerTapHaptic,
   triggerBreathPhaseHaptic,
-  unlockAudioContext,
+  unlockIOSAudio,
+  playAudioTestCue,
   triggerBreathAudioCue,
 } from '../utils/haptics';
 
@@ -187,7 +188,7 @@ function RespiroTool({
   const handleToggleRun = () => {
     triggerTapHaptic(hapticRef.current);
     if (!isRunning) {
-      unlockAudioContext();
+      unlockIOSAudio();
       setHasStarted(true);
       setIsRunning(true);
     } else {
@@ -211,10 +212,8 @@ function RespiroTool({
   const handleClickAudioToggle = () => {
     const nextAudio = !audioRef.current;
     if (nextAudio) {
-      unlockAudioContext();
-      if (!isRunning) {
-        triggerBreathAudioCue('inhale1', true);
-      }
+      unlockIOSAudio();
+      playAudioTestCue();
     }
     onToggleAudio();
   };
@@ -1429,6 +1428,7 @@ function NoiseTool({ hapticEnabled }) {
   }, [disconnectNodesImmediate]);
 
   // Pulizia garantita cambiando tab o uscendo da Level1Reset
+  // (non chiude il contesto audio condiviso, ma ferma e disconnette subito i nodi)
   useEffect(() => {
     return () => {
       if (countdownIntervalRef.current) {
@@ -1436,30 +1436,24 @@ function NoiseTool({ hapticEnabled }) {
         countdownIntervalRef.current = null;
       }
       disconnectNodesImmediate();
-      if (audioCtxRef.current && audioCtxRef.current.state !== 'closed') {
-        audioCtxRef.current.close().catch(() => {});
-        audioCtxRef.current = null;
-      }
-      bufferRef.current = null;
     };
   }, [disconnectNodesImmediate]);
 
   const startNoise = () => {
-    if (typeof window === 'undefined') return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
+    const ctx = unlockIOSAudio();
+    if (!ctx) return;
 
     disconnectNodesImmediate();
+    audioCtxRef.current = ctx;
 
-    if (!audioCtxRef.current || audioCtxRef.current.state === 'closed') {
-      audioCtxRef.current = new AudioCtx();
-    }
-    const ctx = audioCtxRef.current;
-    if (ctx.state === 'suspended') {
+    if (ctx.state !== 'running') {
       ctx.resume().catch(() => {});
     }
 
-    if (!bufferRef.current) {
+    if (
+      !bufferRef.current ||
+      bufferRef.current.sampleRate !== ctx.sampleRate
+    ) {
       bufferRef.current = createBrownNoiseBuffer(ctx);
     }
 

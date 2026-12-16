@@ -24,24 +24,193 @@ export function resolveResetTab(tabId) {
   return RESET_TABS.includes(mapped) ? mapped : 'breath';
 }
 
-export const ANCHOR_PRESETS = Object.freeze([
+export const DEFAULT_ANCHORS = Object.freeze([
   {
-    id: 'preset-1',
-    text: 'È solo una scarica di adrenalina: ha un picco e poi scende sempre per legge chimica.',
+    id: 'default-01',
+    text: 'È solo chimica in circolo: ogni picco ha una discesa obbligatoria.',
+    active: true,
+    isCustom: false,
   },
   {
-    id: 'preset-2',
-    text: 'Stomaco contratto = sistema in difesa, non pericolo reale. Lascia scorrere.',
+    id: 'default-02',
+    text: "Piedi piantati nei 22: assorbi l'impatto, ordina la linea e riparti.",
+    active: true,
+    isCustom: false,
   },
   {
-    id: 'preset-3',
-    text: "Non decido mai mentre l'onda è al massimo. Aspetto 5 minuti.",
+    id: 'default-03',
+    text: "Non decido mai mentre comanda l'adrenalina. Aspetto 5 minuti.",
+    active: true,
+    isCustom: false,
   },
   {
-    id: 'preset-4',
-    text: "Questo falso allarme lo conosco già: l'ho attraversato decine di volte.",
+    id: 'default-04',
+    text: 'Sensore ad alto volume non significa guasto reale.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-05',
+    text: 'Stomaco chiuso = sistema in assetto difensivo, non pericolo.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-06',
+    text: 'Questo falso segnale lo conosco già: è sempre sceso al 100%.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-07',
+    text: 'Mascella morbida, spalle basse, sguardo lontano fuori dal corpo.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-08',
+    text: 'Meno controlli il sensore interno, più basso torna il volume.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-09',
+    text: "L'onda fa rumore ma non ha forza reale. Lasciala sfilare.",
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-10',
+    text: "Come prima del calcio tra i pali: butta fuori l'aria e fissa un punto esterno.",
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-11',
+    text: 'Disagio alto non significa rischio reale. Il corpo regge.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-12',
+    text: 'Sposta il focus fuori per 60 secondi: togli banda al falso allarme.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-13',
+    text: 'La stessa adrenalina che senti ora è quella che in campo ti fa scattare.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-14',
+    text: 'Non serve avere zero fastidi per restare dentro la situazione.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-15',
+    text: 'Un blocco di 3 minuti alla volta. Niente proiezioni in avanti.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-16',
+    text: 'Schiena dritta, petto aperto: dai spazio al freno vagale.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-17',
+    text: "Un pensiero catastrofico è solo un'ipotesi elettrica, non un fatto.",
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-18',
+    text: 'Non scappare sul picco: resta fermo e guarda la curva scendere.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-19',
+    text: 'Il controllo vero non è bloccare tutto, è lasciar girare il corpo in automatico.',
+    active: true,
+    isCustom: false,
+  },
+  {
+    id: 'default-20',
+    text: 'Testa fredda: hai già tutti gli strumenti a portata di pollice.',
+    active: true,
+    isCustom: false,
   },
 ]);
+
+function cloneDefaultAnchors() {
+  return DEFAULT_ANCHORS.map((item) => ({ ...item }));
+}
+
+function normalizeAnchors(rawAnchors, legacyCustomText = '') {
+  if (!Array.isArray(rawAnchors) || rawAnchors.length === 0) {
+    const base = cloneDefaultAnchors();
+    const trimmedLegacy =
+      typeof legacyCustomText === 'string' ? legacyCustomText.trim() : '';
+    if (trimmedLegacy) {
+      base.unshift({
+        id: 'custom-legacy',
+        text: trimmedLegacy,
+        active: true,
+        isCustom: true,
+      });
+    }
+    return base;
+  }
+
+  const sanitizedCustom = [];
+  const defaultStateById = new Map();
+
+  for (const item of rawAnchors) {
+    if (!item || typeof item !== 'object') continue;
+    const text = typeof item.text === 'string' ? item.text.trim() : '';
+    if (!text) continue;
+    const id = typeof item.id === 'string' ? item.id : '';
+    const active = typeof item.active === 'boolean' ? item.active : true;
+    const isCustom = Boolean(item.isCustom);
+
+    if (isCustom) {
+      sanitizedCustom.push({
+        id: id || `custom-${sanitizedCustom.length + 1}`,
+        text: text.slice(0, 140),
+        active,
+        isCustom: true,
+      });
+    } else if (id) {
+      defaultStateById.set(id, active);
+    }
+  }
+
+  // Garantisce che tutte le 20 frasi predefinite siano presenti preservando lo stato active
+  const defaults = DEFAULT_ANCHORS.map((def) => ({
+    ...def,
+    active: defaultStateById.has(def.id) ? defaultStateById.get(def.id) : true,
+  }));
+
+  return [...sanitizedCustom, ...defaults];
+}
+
+function normalizeWaveLogs(rawLogs) {
+  if (!Array.isArray(rawLogs)) return [];
+  return rawLogs
+    .filter(
+      (entry) =>
+        entry &&
+        typeof entry === 'object' &&
+        typeof entry.context === 'string' &&
+        typeof entry.timestamp === 'string'
+    )
+    .slice(0, 30);
+}
 
 export const DEFAULT_PREFS = Object.freeze({
   hapticEnabled: true,
@@ -49,10 +218,10 @@ export const DEFAULT_PREFS = Object.freeze({
   haptics: true,
   breathHaptics: true,
   defaultResetTab: 'breath',
-  recalibrationsCount: 0,
-  anchorPresetId: 'none',
-  anchorText: '',
-  customAnchorText: '',
+  showAnchorOnHome: true,
+  anchors: DEFAULT_ANCHORS,
+  wavesSurvived: 0,
+  waveLogs: [],
   lastModule: 'home',
   updatedAt: null,
 });
@@ -80,19 +249,17 @@ function normalizePrefs(rawPrefs = {}) {
       ? rawPrefs.breathAudioEnabled
       : DEFAULT_PREFS.breathAudioEnabled;
 
-  const count = Number(merged.recalibrationsCount);
-  merged.recalibrationsCount =
-    Number.isFinite(count) && count >= 0 ? Math.floor(count) : 0;
+  merged.showAnchorOnHome =
+    typeof rawPrefs.showAnchorOnHome === 'boolean'
+      ? rawPrefs.showAnchorOnHome
+      : DEFAULT_PREFS.showAnchorOnHome;
 
-  if (typeof merged.anchorPresetId !== 'string') {
-    merged.anchorPresetId = 'none';
-  }
-  if (typeof merged.anchorText !== 'string') {
-    merged.anchorText = '';
-  }
-  if (typeof merged.customAnchorText !== 'string') {
-    merged.customAnchorText = '';
-  }
+  merged.anchors = normalizeAnchors(rawPrefs.anchors, rawPrefs.customAnchorText);
+
+  const waves = Number(merged.wavesSurvived);
+  merged.wavesSurvived =
+    Number.isFinite(waves) && waves >= 0 ? Math.floor(waves) : 0;
+  merged.waveLogs = normalizeWaveLogs(rawPrefs.waveLogs);
 
   return merged;
 }
@@ -103,27 +270,26 @@ function normalizePrefs(rawPrefs = {}) {
  */
 export function loadPrefs() {
   if (typeof window === 'undefined' || !window.localStorage) {
-    return { ...DEFAULT_PREFS };
+    return normalizePrefs({});
   }
 
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return { ...DEFAULT_PREFS };
+      return normalizePrefs({});
     }
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-      return { ...DEFAULT_PREFS };
+      return normalizePrefs({});
     }
     return normalizePrefs(parsed);
   } catch {
-    return { ...DEFAULT_PREFS };
+    return normalizePrefs({});
   }
 }
 
 /**
  * Aggiorna e salva le preferenze utente in localStorage sotto `jonnifer_v3_prefs`.
- * Mantiene `hapticEnabled` sincronizzato con eventuali chiavi legacy.
  */
 export function savePrefs(partialPrefs = {}) {
   const current = loadPrefs();
@@ -158,9 +324,28 @@ export function savePrefs(partialPrefs = {}) {
 }
 
 /**
- * Ripristina le preferenze ai valori predefiniti.
+ * Ripristina le preferenze.
+ * Se keepCustomAnchors è true, mantiene le frasi personalizzate dell'utente.
  */
-export function resetPrefs() {
+export function resetPrefs({ keepCustomAnchors = false } = {}) {
+  if (keepCustomAnchors) {
+    const current = loadPrefs();
+    const customOnly = (current.anchors || []).filter((a) => a.isCustom);
+    const preserved = normalizePrefs({
+      anchors: [...customOnly, ...cloneDefaultAnchors()],
+      wavesSurvived: current.wavesSurvived,
+      waveLogs: current.waveLogs,
+    });
+    if (typeof window !== 'undefined' && window.localStorage) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(preserved));
+      } catch {
+        // Ignora errori di storage
+      }
+    }
+    return preserved;
+  }
+
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.removeItem(STORAGE_KEY);
@@ -168,7 +353,23 @@ export function resetPrefs() {
       // Ignora errori di storage
     }
   }
-  return { ...DEFAULT_PREFS };
+  return normalizePrefs({});
+}
+
+/**
+ * Pesca una frase ancora casuale tra quelle attive, evitando (se possibile)
+ * di ripetere quella appena mostrata.
+ */
+export function pickRandomActiveAnchor(anchors = [], excludeId = null) {
+  const activeList = (anchors || []).filter((a) => a && a.active && a.text);
+  if (activeList.length === 0) return null;
+  if (activeList.length === 1) return activeList[0];
+
+  const pool = excludeId
+    ? activeList.filter((a) => a.id !== excludeId)
+    : activeList;
+  const candidates = pool.length > 0 ? pool : activeList;
+  return candidates[Math.floor(Math.random() * candidates.length)];
 }
 
 /**

@@ -9,23 +9,67 @@ import {
   loadPrefs,
   savePrefs,
   resetPrefs,
+  pickRandomActiveAnchor,
   triggerHaptic,
 } from './utils/storage';
 import { cleanRefreshParam, forceAppUpdate } from './utils/refresh';
 
 export default function App() {
   const [activeView, setActiveView] = useState('home');
+  const [labInitialTab, setLabInitialTab] = useState('sistema');
   const [prefs, setPrefs] = useState(() => loadPrefs());
+  const [homeAnchor, setHomeAnchor] = useState(() =>
+    pickRandomActiveAnchor(loadPrefs().anchors)
+  );
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   useEffect(() => {
     cleanRefreshParam();
   }, []);
 
-  const handleNavigate = useCallback((nextView) => {
-    triggerHaptic(8);
-    setActiveView(nextView);
-    setPrefs(savePrefs({ lastModule: nextView }));
+  const syncHomeAnchorFromPrefs = useCallback((freshPrefs) => {
+    setHomeAnchor((prev) => {
+      const activeList = (freshPrefs.anchors || []).filter(
+        (a) => a && a.active
+      );
+      if (activeList.length === 0) return null;
+      if (prev && activeList.some((a) => a.id === prev.id)) {
+        return activeList.find((a) => a.id === prev.id);
+      }
+      return pickRandomActiveAnchor(freshPrefs.anchors);
+    });
+  }, []);
+
+  const handleNavigate = useCallback(
+    (nextView) => {
+      triggerHaptic(20);
+      if (nextView === 'lab') {
+        setLabInitialTab('sistema');
+      }
+      const updated = savePrefs({ lastModule: nextView });
+      setPrefs(updated);
+      if (nextView === 'home') {
+        syncHomeAnchorFromPrefs(updated);
+      }
+      setActiveView(nextView);
+    },
+    [syncHomeAnchorFromPrefs]
+  );
+
+  const handleOpenAnchors = useCallback(() => {
+    triggerHaptic(20);
+    setLabInitialTab('ancore');
+    setPrefs(savePrefs({ lastModule: 'lab' }));
+    setActiveView('lab');
+  }, []);
+
+  const handleNextHomeAnchor = useCallback(() => {
+    triggerHaptic(20);
+    const fresh = loadPrefs();
+    setPrefs(fresh);
+    setHomeAnchor((prev) =>
+      pickRandomActiveAnchor(fresh.anchors, prev?.id || null)
+    );
   }, []);
 
   const handleRefresh = useCallback(() => {
@@ -33,20 +77,16 @@ export default function App() {
     forceAppUpdate();
   }, []);
 
-  const handleToggleHaptics = useCallback(() => {
-    setPrefs((current) => {
-      const updated = savePrefs({ haptics: !current.haptics });
-      if (updated.haptics) {
-        triggerHaptic(10);
-      }
-      return updated;
-    });
-  }, []);
-
-  const handleResetPrefs = useCallback(() => {
-    triggerHaptic(12);
-    setPrefs(resetPrefs());
-  }, []);
+  const handleResetPrefs = useCallback(
+    (options) => {
+      triggerHaptic(25);
+      const next = resetPrefs(options);
+      setPrefs(next);
+      syncHomeAnchorFromPrefs(next);
+      return next;
+    },
+    [syncHomeAnchorFromPrefs]
+  );
 
   return (
     <div className="min-h-[100dvh] w-full bg-slate-950 text-slate-100">
@@ -59,13 +99,20 @@ export default function App() {
         />
 
         <main className="flex-1 px-4 pt-3 pb-28">
-          {activeView === 'home' && <HomeView onNavigate={handleNavigate} />}
+          {activeView === 'home' && (
+            <HomeView
+              onNavigate={handleNavigate}
+              showAnchorOnHome={prefs.showAnchorOnHome}
+              currentAnchor={homeAnchor}
+              onNextAnchor={handleNextHomeAnchor}
+              onOpenAnchors={handleOpenAnchors}
+            />
+          )}
           {activeView === 'reset' && <Level1Reset />}
           {activeView === 'wave' && <Level2Wave />}
           {activeView === 'lab' && (
             <Level3Base
-              prefs={prefs}
-              onToggleHaptics={handleToggleHaptics}
+              initialTab={labInitialTab}
               onResetPrefs={handleResetPrefs}
               onRefresh={handleRefresh}
               isRefreshing={isRefreshing}

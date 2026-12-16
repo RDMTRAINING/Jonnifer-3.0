@@ -15,6 +15,9 @@ import {
   Upload,
   Sparkles,
   Calendar,
+  CloudUpload,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react';
 import {
   loadPrefs,
@@ -26,10 +29,13 @@ import {
   toLocalDateKey,
   parseLocalDateKey,
   getYesterdayDateKey,
-  buildBackupPayload,
+  buildFullBackupPayload,
   encodeBackupCode,
   parseBackupInput,
-  applyBackupPayload,
+  restoreFullBackupPayload,
+  getBackupStatus,
+  markBackupCompleted,
+  snoozeBackupReminder,
 } from '../utils/storage';
 import { triggerTapHaptic } from '../utils/haptics';
 
@@ -1112,11 +1118,92 @@ function AnalisiTab({ entries, todayKey, yesterdayKey }) {
 }
 
 // ============================================================================
-// D) TAB BACKUP — SALVATAGGIO LOCALE SICURO PER CAMBIO TELEFONO
+// D) TAB BACKUP — 1-TAP iCLOUD / GOOGLE DRIVE + RIPRISTINO COMPLETO
 // ============================================================================
 
-function BackupTab({ onRestored }) {
-  const [copyFeedback, setCopyFeedback] = useState('');
+const isIOS =
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
+function formatBackupDateTime(isoString) {
+  if (!isoString) return null;
+  try {
+    const d = new Date(isoString);
+    if (Number.isNaN(d.getTime())) return null;
+    const day = String(d.getDate()).padStart(2, '0');
+    const month = (MONTHS_IT[d.getMonth()] || '').slice(0, 3);
+    const hh = String(d.getHours()).padStart(2, '0');
+    const mm = String(d.getMinutes()).padStart(2, '0');
+    return `${day} ${month} ${d.getFullYear()}, ${hh}:${mm}`;
+  } catch {
+    return null;
+  }
+}
+
+function triggerJsonDownload(jsonString, fileName) {
+  const blob = new Blob([jsonString], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+async function runNativeCloudShare() {
+  const payload = buildFullBackupPayload();
+  const jsonString = JSON.stringify(payload, null, 2);
+  const fileName = `jonnifer3-backup-${toLocalDateKey(new Date())}.json`;
+
+  if (typeof File !== 'undefined' && typeof navigator !== 'undefined') {
+    try {
+      const file = new File([jsonString], fileName, {
+        type: 'application/json',
+      });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({
+          files: [file],
+          title: 'Backup Jonnifer 3.0',
+        });
+        const status = markBackupCompleted();
+        return {
+          completed: true,
+          status,
+          message: isIOS
+            ? "Salvato! Scegliendo File o Note su iPhone il backup resta al sicuro sul tuo iCloud."
+            : "Salvato! Scegliendo Drive o File il backup resta al sicuro sul tuo account Google.",
+        };
+      }
+    } catch (err) {
+      if (err && err.name === 'AbortError') {
+        return { completed: false, aborted: true };
+      }
+      // Se Web Share fallisce per motivi tecnici diversi da annullamento, esegui fallback download
+    }
+  }
+
+  triggerJsonDownload(jsonString, fileName);
+  const status = markBackupCompleted();
+  return {
+    completed: true,
+    status,
+    message: isIOS
+      ? 'File backup scaricato! Puoi conservarlo in File / iCloud Drive.'
+      : 'File backup scaricato! Caricalo su Google Drive o conservalo al sicuro.',
+  };
+}
+
+function BackupTab({
+  backupStatus,
+  onShareBackup,
+  onBackupMarked,
+  onRestored,
+  cloudFeedback,
+}) {
+  const [localFeedback, setLocalFeedback] = useState('');
   const [importText, setImportText] = useState('');
   const [parsedResult, setParsedResult] = useState(null);
   const [restoreFeedback, setRestoreFeedback] = useState('');
@@ -1125,47 +1212,55 @@ function BackupTab({ onRestored }) {
 
   const handleDownloadJson = () => {
     tapHaptic();
-    const payload = buildBackupPayload();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `jonnifer-3-backup-${toLocalDateKey(new Date())}.json`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    setCopyFeedback('File backup scaricato');
+    const payload = buildFullBackupPayload();
+    const jsonString = JSON.stringify(payload, null, 2);
+    const fileName = `jonnifer3-backup-${toLocalDateKey(new Date())}.json`;
+    triggerJsonDownload(jsonString, fileName);
+    const nextStatus = markBackupCompleted();
+    onBackupMarked(nextStatus);
+    setLocalFeedback('File .json scaricato e backup aggiornato');
   };
 
   const handleCopyCode = async () => {
     tapHaptic();
     const code = encodeBackupCode();
+    let copied = false;
+
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
         await navigator.clipboard.writeText(code);
-        setCopyFeedback('Codice copiato negli appunti (incollalo nelle Note)');
-        return;
+        copied = true;
       }
     } catch {
-      // Fallback iOS/Safari
+      // Fallback textarea
     }
 
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = code;
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.focus();
-      ta.select();
-      document.execCommand('copy');
-      document.body.removeChild(ta);
-      setCopyFeedback('Codice copiato negli appunti');
-    } catch {
-      setCopyFeedback('Impossibile copiare automaticamente: usa Scarica File');
+    if (!copied) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = code;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch {
+        copied = false;
+      }
+    }
+
+    if (copied) {
+      const nextStatus = markBackupCompleted();
+      onBackupMarked(nextStatus);
+      setLocalFeedback(
+        isIOS
+          ? 'Codice copiato! Incollalo in una Nota su iCloud.'
+          : 'Codice copiato! Incollalo su Google Keep o Drive.'
+      );
+    } else {
+      setLocalFeedback('Impossibile copiare automaticamente: usa Scarica .json');
     }
   };
 
@@ -1192,84 +1287,139 @@ function BackupTab({ onRestored }) {
   };
 
   const handleConfirmImport = () => {
-    if (!parsedResult?.ok) return;
+    if (!parsedResult?.ok || !importText.trim()) return;
     tapHaptic([25, 45, 25]);
-    applyBackupPayload(parsedResult.payload);
+    const res = restoreFullBackupPayload(importText);
+    if (!res.ok) {
+      setRestoreFeedback(res.error || 'Errore durante il ripristino.');
+      return;
+    }
     setImportText('');
     setParsedResult(null);
-    setRestoreFeedback('Backup ripristinato con successo!');
+    setRestoreFeedback(
+      `Ripristinati ${res.entriesCount} eventi e ${res.customAnchorsCount} frasi personali!`
+    );
     onRestored();
   };
 
+  const formattedLast = formatBackupDateTime(backupStatus.lastBackupAt);
+  const isAligned = backupStatus.unsavedCount === 0;
+  const feedbackToShow = localFeedback || cloudFeedback;
+
   return (
     <div className="flex flex-col gap-3.5 pt-0.5">
+      {/* Box Stato Backup */}
+      <div className="rounded-2xl p-3.5 border border-slate-800 bg-slate-900/85 flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-slate-400 flex items-center gap-1.5">
+            <Clock className="w-3 h-3 text-slate-400 shrink-0" />
+            Stato copia locale
+          </p>
+          <p className="text-xs font-medium text-slate-100 mt-0.5 truncate">
+            {formattedLast
+              ? `Ultimo backup: ${formattedLast}`
+              : 'Nessun backup ancora eseguito'}
+          </p>
+        </div>
+
+        <span
+          className={`shrink-0 px-2.5 py-1 rounded-full border text-[10px] font-mono font-semibold ${
+            isAligned
+              ? 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300'
+              : 'border-amber-400/45 bg-amber-500/15 text-amber-300'
+          }`}
+        >
+          {isAligned
+            ? 'Tutto allineato'
+            : `${backupStatus.unsavedCount} nuovi dati da salvare`}
+        </span>
+      </div>
+
+      {/* Card Esporta — Pulsante primario 1-Tap Cloud + opzioni secondarie */}
       <div className="rounded-2xl p-4 border border-slate-800 bg-slate-900/80 flex flex-col gap-3">
-        <p className="text-xs text-slate-300 leading-relaxed">
-          I tuoi punti e il calendario vivono solo su questo telefono. Salva una
-          copia di sicurezza quando vuoi.
+        <button
+          type="button"
+          onClick={() => {
+            setLocalFeedback('');
+            onShareBackup();
+          }}
+          className="select-none w-full min-h-[58px] px-4 rounded-2xl border border-emerald-400/60 bg-emerald-500 text-slate-950 font-bold text-xs sm:text-sm tracking-wide uppercase flex items-center justify-center gap-2.5 active:scale-[0.985] transition-all shadow-[0_8px_24px_-10px_rgba(16,185,129,0.65)]"
+        >
+          <CloudUpload className="w-5 h-5 shrink-0" />
+          {isIOS
+            ? 'Salva su iCloud (File / Note)'
+            : 'Salva Backup (Google Drive / File)'}
+        </button>
+
+        <p className="text-xs text-slate-400 leading-relaxed text-center px-1">
+          {isIOS
+            ? "Su iPhone tocca 'Salva su File' (iCloud Drive) per averlo sempre sul tuo ID Apple."
+            : "Tocca 'Drive' nel menu per salvarlo sul tuo account Google."}
         </p>
 
-        <div className="grid grid-cols-1 gap-2">
-          <button
-            type="button"
-            onClick={handleDownloadJson}
-            className="select-none w-full min-h-[52px] px-4 rounded-xl border border-emerald-500/45 bg-emerald-500/15 hover:bg-emerald-500/22 active:scale-[0.985] transition-all flex items-center justify-center gap-2 text-xs font-semibold tracking-wider uppercase text-emerald-300"
-          >
-            <Download className="w-4 h-4" />
-            Scarica File Backup (.json)
-          </button>
-
+        <div className="grid grid-cols-2 gap-2 pt-1">
           <button
             type="button"
             onClick={handleCopyCode}
-            className="select-none w-full min-h-[52px] px-4 rounded-xl border border-indigo-500/40 bg-indigo-500/14 hover:bg-indigo-500/22 active:scale-[0.985] transition-all flex items-center justify-center gap-2 text-xs font-semibold tracking-wider uppercase text-indigo-200"
+            className="select-none min-h-[48px] px-3 rounded-xl border border-indigo-500/40 bg-indigo-500/12 hover:bg-indigo-500/20 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase text-indigo-200"
           >
-            <Copy className="w-4 h-4" />
-            Copia Codice Backup
+            <Copy className="w-3.5 h-3.5 shrink-0" />
+            Copia Codice Testo
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadJson}
+            className="select-none min-h-[48px] px-3 rounded-xl border border-slate-700 bg-slate-950/75 hover:border-slate-600 active:scale-[0.98] transition-all flex items-center justify-center gap-1.5 text-[11px] font-semibold tracking-wide uppercase text-slate-200"
+          >
+            <Download className="w-3.5 h-3.5 shrink-0" />
+            Scarica .json
           </button>
         </div>
 
-        {copyFeedback && (
+        {feedbackToShow && (
           <p
             role="status"
-            className="text-center text-[11px] font-mono text-emerald-400"
+            className="rounded-xl px-3 py-2 border border-emerald-500/35 bg-emerald-500/10 text-center text-xs text-emerald-300 leading-relaxed"
           >
-            {copyFeedback}
+            {feedbackToShow}
           </p>
         )}
       </div>
 
-      {/* Ripristina */}
+      {/* Card Ripristina */}
       <div className="rounded-2xl p-4 border border-slate-800 bg-slate-900/80 flex flex-col gap-3">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="text-xs font-mono uppercase tracking-[0.14em] text-slate-200">
-            Ripristina Backup
-          </h3>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json,text/plain"
-            onChange={handleFileSelected}
-            className="hidden"
-          />
-          <button
-            type="button"
-            onClick={() => {
-              tapHaptic();
-              fileInputRef.current?.click();
-            }}
-            className="select-none min-h-[38px] px-3 rounded-xl border border-slate-700 bg-slate-950/80 text-[11px] font-mono uppercase tracking-wider text-slate-200 active:scale-95 transition-all inline-flex items-center gap-1.5"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            File .json
-          </button>
-        </div>
+        <h3 className="text-xs font-mono uppercase tracking-[0.14em] text-slate-200">
+          Ripristina Backup
+        </h3>
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json,application/json,text/plain"
+          onChange={handleFileSelected}
+          className="hidden"
+        />
+
+        <button
+          type="button"
+          onClick={() => {
+            tapHaptic();
+            fileInputRef.current?.click();
+          }}
+          className="select-none w-full min-h-[54px] px-4 rounded-xl border border-emerald-500/45 bg-emerald-500/14 hover:bg-emerald-500/22 active:scale-[0.985] transition-all flex items-center justify-center gap-2 text-xs font-semibold tracking-wider uppercase text-emerald-300"
+        >
+          <Upload className="w-4 h-4 shrink-0" />
+          {isIOS
+            ? 'Carica File da iCloud (.json)'
+            : 'Carica File di Backup (.json)'}
+        </button>
 
         <textarea
           rows={3}
           value={importText}
           onChange={(e) => handleValidateInput(e.target.value)}
-          placeholder="Incolla qui il Codice Backup (JNF3:...) oppure carica un file .json"
+          placeholder="Oppure incolla qui il Codice Testo (JNF3:...) o il JSON del backup"
           className="w-full p-3 rounded-xl border border-slate-800 bg-slate-950 text-xs font-mono text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500/60"
         />
 
@@ -1301,8 +1451,9 @@ function BackupTab({ onRestored }) {
         {restoreFeedback && (
           <p
             role="status"
-            className="text-center text-xs font-mono text-emerald-400"
+            className="text-center text-xs font-mono text-emerald-400 flex items-center justify-center gap-1.5"
           >
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
             {restoreFeedback}
           </p>
         )}
@@ -1318,11 +1469,13 @@ function BackupTab({ onRestored }) {
 export default function Level4Score({ onScoreChange }) {
   const [activeTab, setActiveTab] = useState('calendar');
   const [entries, setEntries] = useState(() => loadScoreEntries());
+  const [backupStatus, setBackupStatus] = useState(() => getBackupStatus());
   const [loggerOpen, setLoggerOpen] = useState(false);
   const [loggerDateKey, setLoggerDateKey] = useState(() =>
     toLocalDateKey(new Date())
   );
   const [savedBanner, setSavedBanner] = useState('');
+  const [cloudFeedback, setCloudFeedback] = useState('');
 
   const bannerTimerRef = useRef(null);
 
@@ -1331,6 +1484,14 @@ export default function Level4Score({ onScoreChange }) {
       if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
     };
   }, []);
+
+  const showTransientBanner = (msg, ms = 2800) => {
+    setSavedBanner(msg);
+    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+    bannerTimerRef.current = window.setTimeout(() => {
+      setSavedBanner('');
+    }, ms);
+  };
 
   const todayKey = toLocalDateKey(new Date());
   const yesterdayKey = getYesterdayDateKey();
@@ -1350,25 +1511,38 @@ export default function Level4Score({ onScoreChange }) {
     const pts = calculateEntryPoints(entryData);
     const updated = addScoreEntry(entryData);
     setEntries(updated);
+    setBackupStatus(getBackupStatus());
     setLoggerOpen(false);
     if (typeof onScoreChange === 'function') onScoreChange();
-
-    setSavedBanner(`Registrato! +${pts} PTS`);
-    if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-    bannerTimerRef.current = window.setTimeout(() => {
-      setSavedBanner('');
-    }, 2400);
+    showTransientBanner(`Registrato! +${pts} PTS`, 2400);
   };
 
   const handleDeleteEntry = (entryId) => {
     const updated = deleteScoreEntry(entryId);
     setEntries(updated);
+    setBackupStatus(getBackupStatus());
     if (typeof onScoreChange === 'function') onScoreChange();
   };
 
   const handleRestored = () => {
     setEntries(loadScoreEntries());
+    setBackupStatus(getBackupStatus());
     if (typeof onScoreChange === 'function') onScoreChange();
+  };
+
+  const shareBackupToICloud = async () => {
+    tapHaptic();
+    const res = await runNativeCloudShare();
+    if (res.completed) {
+      setBackupStatus(res.status);
+      setCloudFeedback(res.message);
+      showTransientBanner(res.message, 4200);
+    }
+  };
+
+  const handleSnoozeReminder = () => {
+    tapHaptic();
+    setBackupStatus(snoozeBackupReminder());
   };
 
   return (
@@ -1426,6 +1600,47 @@ export default function Level4Score({ onScoreChange }) {
           </div>
         </div>
       </div>
+
+      {/* Banner Promemoria Intelligente (appare ogni 5 nuovi progressi non salvati) */}
+      {backupStatus.shouldShowReminder && (
+        <div
+          role="region"
+          aria-label="Promemoria backup"
+          className="border border-emerald-500/40 bg-emerald-950/30 rounded-2xl p-3 flex flex-col gap-2.5"
+        >
+          <div className="space-y-0.5">
+            <p className="text-xs font-semibold text-emerald-200 leading-snug">
+              {isIOS
+                ? `Hai ${backupStatus.unsavedCount} nuovi progressi non ancora salvati su iCloud.`
+                : `Hai ${backupStatus.unsavedCount} nuovi progressi non ancora salvati su Drive / Cloud.`}
+            </p>
+            <p className="text-[11px] text-slate-300/90 leading-relaxed">
+              {isIOS
+                ? "1 tocco → 'Salva su File' per non perderli mai nemmeno cambiando telefono."
+                : "Tocca 'Drive' nel menu per salvarlo sul tuo account Google."}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={shareBackupToICloud}
+              className="select-none min-h-[46px] px-3 rounded-xl bg-emerald-500 text-slate-950 font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-1.5 active:scale-[0.98] transition-all"
+            >
+              <CloudUpload className="w-4 h-4 shrink-0" />
+              {isIOS ? 'Salva su iCloud' : 'Salva su Drive / Cloud'}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleSnoozeReminder}
+              className="select-none min-h-[46px] px-3 rounded-xl border border-slate-700 bg-slate-900/80 text-slate-300 font-semibold text-xs uppercase tracking-wider active:scale-[0.98] transition-all"
+            >
+              Più tardi
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Micro-banner conferma salvataggio */}
       {savedBanner && (
@@ -1485,7 +1700,15 @@ export default function Level4Score({ onScoreChange }) {
             yesterdayKey={yesterdayKey}
           />
         )}
-        {activeTab === 'backup' && <BackupTab onRestored={handleRestored} />}
+        {activeTab === 'backup' && (
+          <BackupTab
+            backupStatus={backupStatus}
+            onShareBackup={shareBackupToICloud}
+            onBackupMarked={setBackupStatus}
+            onRestored={handleRestored}
+            cloudFeedback={cloudFeedback}
+          />
+        )}
       </div>
 
       {/* Modale Registrazione Flash */}

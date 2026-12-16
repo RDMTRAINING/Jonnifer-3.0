@@ -2,6 +2,7 @@ import { triggerTapHaptic } from './haptics.js';
 
 const STORAGE_KEY = 'jonnifer_v3_prefs';
 const SCORE_STORAGE_KEY = 'jonnifer_v3_score_entries';
+const BACKUP_META_KEY = 'jonnifer_v3_backup_meta';
 
 export const SCORE_ACTION_BONUSES = Object.freeze({
   stayed: 40,
@@ -618,19 +619,125 @@ export function getScoreSummary(entries = null) {
 }
 
 /**
- * Esporta tutti i dati di Jonnifer 3.0 (preferenze, frasi e score) in JSON o codice Base64.
+ * Gestione metadati backup locale (`jonnifer_v3_backup_meta`)
+ * per il promemoria intelligente ogni 5 nuovi progressi.
  */
-export function buildBackupPayload() {
+const DEFAULT_BACKUP_META = Object.freeze({
+  lastBackupAt: null,
+  lastBackedUpTotal: 0,
+  snoozedUntilTotal: 0,
+});
+
+export function loadBackupMeta() {
+  if (typeof window === 'undefined' || !window.localStorage) {
+    return { ...DEFAULT_BACKUP_META };
+  }
+  try {
+    const raw = window.localStorage.getItem(BACKUP_META_KEY);
+    if (!raw) return { ...DEFAULT_BACKUP_META };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return { ...DEFAULT_BACKUP_META };
+    }
+    return {
+      lastBackupAt:
+        typeof parsed.lastBackupAt === 'string' ? parsed.lastBackupAt : null,
+      lastBackedUpTotal:
+        Number.isFinite(Number(parsed.lastBackedUpTotal)) &&
+        Number(parsed.lastBackedUpTotal) >= 0
+          ? Math.floor(Number(parsed.lastBackedUpTotal))
+          : 0,
+      snoozedUntilTotal:
+        Number.isFinite(Number(parsed.snoozedUntilTotal)) &&
+        Number(parsed.snoozedUntilTotal) >= 0
+          ? Math.floor(Number(parsed.snoozedUntilTotal))
+          : 0,
+    };
+  } catch {
+    return { ...DEFAULT_BACKUP_META };
+  }
+}
+
+function saveBackupMeta(meta) {
+  const clean = {
+    lastBackupAt:
+      typeof meta.lastBackupAt === 'string' ? meta.lastBackupAt : null,
+    lastBackedUpTotal: Math.max(0, Math.floor(Number(meta.lastBackedUpTotal) || 0)),
+    snoozedUntilTotal: Math.max(0, Math.floor(Number(meta.snoozedUntilTotal) || 0)),
+  };
+  if (typeof window !== 'undefined' && window.localStorage) {
+    try {
+      window.localStorage.setItem(BACKUP_META_KEY, JSON.stringify(clean));
+    } catch {
+      // No-op
+    }
+  }
+  return clean;
+}
+
+function getCurrentActionTotal() {
+  const scoreEntries = loadScoreEntries();
+  const prefs = loadPrefs();
+  const customAnchorsCount = (prefs.anchors || []).filter(
+    (a) => a && a.isCustom
+  ).length;
+  return scoreEntries.length + customAnchorsCount;
+}
+
+export function getBackupStatus() {
+  const meta = loadBackupMeta();
+  const currentActionTotal = getCurrentActionTotal();
+  const unsavedCount = Math.max(0, currentActionTotal - meta.lastBackedUpTotal);
+  const shouldShowReminder =
+    unsavedCount >= 5 && currentActionTotal >= meta.snoozedUntilTotal;
+
   return {
-    app: 'jonnifer-3',
-    version: 3,
-    exportedAt: new Date().toISOString(),
-    prefs: loadPrefs(),
-    scoreEntries: loadScoreEntries(),
+    unsavedCount,
+    shouldShowReminder,
+    lastBackupAt: meta.lastBackupAt,
+    currentActionTotal,
   };
 }
 
-export function encodeBackupCode(payload = buildBackupPayload()) {
+export function markBackupCompleted() {
+  const currentActionTotal = getCurrentActionTotal();
+  saveBackupMeta({
+    lastBackupAt: new Date().toISOString(),
+    lastBackedUpTotal: currentActionTotal,
+    snoozedUntilTotal: currentActionTotal + 5,
+  });
+  return getBackupStatus();
+}
+
+export function snoozeBackupReminder() {
+  const meta = loadBackupMeta();
+  const currentActionTotal = getCurrentActionTotal();
+  saveBackupMeta({
+    ...meta,
+    snoozedUntilTotal: currentActionTotal + 5,
+  });
+  return getBackupStatus();
+}
+
+/**
+ * Esporta il 100% dei dati di Jonnifer 3.0 (preferenze, frasi e score) in un pacchetto unificato.
+ */
+export function buildFullBackupPayload() {
+  const prefs = loadPrefs();
+  const scoreEntries = loadScoreEntries();
+  return {
+    app: 'jonnifer-3.0',
+    version: 3,
+    exportedAt: new Date().toISOString(),
+    prefs,
+    anchors: prefs.anchors,
+    scoreEntries,
+  };
+}
+
+export const buildBackupPayload = buildFullBackupPayload;
+
+export function encodeBackupCode(payload = buildFullBackupPayload()) {
   const json = JSON.stringify(payload);
   if (typeof TextEncoder !== 'undefined' && typeof btoa === 'function') {
     const bytes = new TextEncoder().encode(json);
@@ -648,7 +755,10 @@ export function encodeBackupCode(payload = buildBackupPayload()) {
 
 export function parseBackupInput(rawText) {
   if (typeof rawText !== 'string' || !rawText.trim()) {
-    return { ok: false, error: 'Inserisci un codice backup o seleziona un file JSON.' };
+    return {
+      ok: false,
+      error: 'Inserisci un codice backup o seleziona un file JSON.',
+    };
   }
 
   const trimmed = rawText.trim();
@@ -674,26 +784,37 @@ export function parseBackupInput(rawText) {
 
   try {
     const parsed = JSON.parse(jsonStr);
-    if (!parsed || typeof parsed !== 'object' || parsed.app !== 'jonnifer-3') {
-      return { ok: false, error: 'Formato backup non riconosciuto per Jonnifer 3.0.' };
+    const validApp =
+      parsed &&
+      typeof parsed === 'object' &&
+      (parsed.app === 'jonnifer-3.0' || parsed.app === 'jonnifer-3');
+
+    if (!validApp) {
+      return {
+        ok: false,
+        error: 'Formato backup non riconosciuto per Jonnifer 3.0.',
+      };
     }
 
     const scoreEntries = Array.isArray(parsed.scoreEntries)
       ? parsed.scoreEntries.map(normalizeScoreEntry).filter(Boolean)
       : [];
-    const prefs =
-      parsed.prefs && typeof parsed.prefs === 'object'
-        ? normalizePrefs(parsed.prefs)
-        : loadPrefs();
+
+    const rawPrefs =
+      parsed.prefs && typeof parsed.prefs === 'object' ? { ...parsed.prefs } : {};
+    if (Array.isArray(parsed.anchors) && parsed.anchors.length > 0) {
+      rawPrefs.anchors = parsed.anchors;
+    }
+    const prefs = normalizePrefs(rawPrefs);
 
     const summary = getScoreSummary(scoreEntries);
     const customAnchorsCount = (prefs.anchors || []).filter(
-      (a) => a.isCustom
+      (a) => a && a.isCustom
     ).length;
 
     return {
       ok: true,
-      payload: { prefs, scoreEntries },
+      payload: { prefs, anchors: prefs.anchors, scoreEntries },
       preview: {
         entriesCount: scoreEntries.length,
         totalPoints: summary.totalPoints,
@@ -709,7 +830,13 @@ export function parseBackupInput(rawText) {
 export function applyBackupPayload(payload) {
   if (!payload || typeof payload !== 'object') return null;
 
-  const nextPrefs = normalizePrefs(payload.prefs || {});
+  const rawPrefs =
+    payload.prefs && typeof payload.prefs === 'object' ? { ...payload.prefs } : {};
+  if (Array.isArray(payload.anchors) && payload.anchors.length > 0) {
+    rawPrefs.anchors = payload.anchors;
+  }
+  const nextPrefs = normalizePrefs(rawPrefs);
+
   if (typeof window !== 'undefined' && window.localStorage) {
     try {
       window.localStorage.setItem(STORAGE_KEY, JSON.stringify(nextPrefs));
@@ -718,7 +845,21 @@ export function applyBackupPayload(payload) {
     }
   }
   const nextEntries = saveScoreEntries(payload.scoreEntries || []);
-  return { prefs: nextPrefs, scoreEntries: nextEntries };
+  const backupStatus = markBackupCompleted();
+  return { prefs: nextPrefs, scoreEntries: nextEntries, backupStatus };
 }
 
-export { STORAGE_KEY, SCORE_STORAGE_KEY };
+export function restoreFullBackupPayload(rawText) {
+  const parsed = parseBackupInput(rawText);
+  if (!parsed.ok) return parsed;
+  applyBackupPayload(parsed.payload);
+  return {
+    ok: true,
+    entriesCount: parsed.preview.entriesCount,
+    customAnchorsCount: parsed.preview.customAnchorsCount,
+    totalPoints: parsed.preview.totalPoints,
+    rankLabel: parsed.preview.rankLabel,
+  };
+}
+
+export { STORAGE_KEY, SCORE_STORAGE_KEY, BACKUP_META_KEY };

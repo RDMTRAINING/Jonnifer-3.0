@@ -23,17 +23,60 @@
     -webkit-tap-highlight-color: transparent;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    transition: background-color 220ms ease;
+  }
+
+  html.oled-mode,
+  body.oled-mode {
+    background-color: #000000;
   }
 
   button {
     touch-action: manipulation;
   }
+
+  .font-mono,
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
 }
 
 .safe-pt {
-  padding-top: env(safe-area-inset-top, 0px);
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
 }
 
 .safe-pb {
-  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* ============================================================================
+ * MODALITÀ NOTTE PURA OLED (#000000 pixel spenti + superfici #07070a)
+ * ============================================================================ */
+.oled-mode {
+  background-color: #000000 !important;
+}
+
+.oled-mode [class*="bg-slate-950"] {
+  background-color: #000000 !important;
+}
+
+.oled-mode [class*="bg-slate-900"] {
+  background-color: #07070a !important;
+  background-image: none !important;
+}
+
+.oled-mode [class*="border-slate-800"],
+.oled-mode [class*="border-slate-900"] {
+  border-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+.oled-mode .oled-glow-soft {
+  opacity: 0.75 !important;
+  filter: saturate(0.85) brightness(0.88);
+}
+
+.oled-mode header,
+.oled-mode nav > div {
+  background-color: rgba(0, 0, 0, 0.94) !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
 }

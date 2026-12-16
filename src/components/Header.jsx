@@ -1,4 +1,4 @@
-import { ArrowLeft, RefreshCw } from 'lucide-react';
+import { ArrowLeft, RefreshCw, Moon } from 'lucide-react';
 
 const MODULE_ACCENTS = {
   home: {
@@ -105,23 +105,25 @@ export default function Header({
   onGoHome,
   onRefresh,
   isRefreshing = false,
+  oledMode = false,
+  onToggleOled,
 }) {
   const isHome = activeView === 'home';
   const status = MODULE_ACCENTS[activeView] || MODULE_ACCENTS.home;
 
   return (
     <header className="sticky top-0 z-30 safe-pt bg-slate-950/88 backdrop-blur-md border-b border-slate-900/90">
-      <div className="flex items-center justify-between gap-2 px-3 min-h-[64px]">
-        <div className="flex items-center gap-1.5 min-w-0">
+      <div className="flex items-center justify-between gap-1.5 px-3 pb-2 min-h-[54px]">
+        <div className="flex items-center gap-1 min-w-0">
           {!isHome && (
             <button
               type="button"
               onClick={onGoHome}
               aria-label="Torna alla Home"
-              className="select-none -ml-1 inline-flex items-center justify-center gap-1 min-h-[56px] min-w-[56px] px-2.5 rounded-2xl text-slate-300 hover:text-slate-100 hover:bg-slate-900/80 active:scale-95 active:bg-slate-900 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+              className="select-none -ml-1 inline-flex items-center justify-center gap-1 min-h-[48px] min-w-[48px] px-2 rounded-2xl text-slate-300 hover:text-slate-100 hover:bg-slate-900/80 active:scale-95 active:bg-slate-900 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
             >
-              <ArrowLeft className="w-5 h-5 shrink-0" strokeWidth={2} />
-              <span className="text-xs font-medium tracking-wider uppercase">
+              <ArrowLeft className="w-4 h-4 shrink-0" strokeWidth={2} />
+              <span className="text-[11px] font-medium tracking-wider uppercase">
                 Home
               </span>
             </button>
@@ -131,15 +133,15 @@ export default function Header({
             className={`flex items-center gap-2 min-w-0 ${isHome ? 'pl-1' : ''}`}
           >
             <Linea22Badge />
-            <span className="text-[12px] sm:text-[13px] font-semibold tracking-[0.18em] sm:tracking-[0.24em] text-slate-100 uppercase truncate">
+            <span className="text-[11px] sm:text-[13px] font-semibold tracking-[0.16em] sm:tracking-[0.22em] text-slate-100 uppercase truncate">
               JONNIFER 3.0
             </span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
+        <div className="flex items-center gap-0.5 shrink-0">
           <div
-            className="select-none inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-900/90 border border-slate-800/90"
+            className="select-none inline-flex items-center gap-1.5 px-2 py-1 rounded-full bg-slate-900/90 border border-slate-800/90"
             aria-label={`Stato sistema: ${status.label}`}
           >
             <span className="relative flex h-2 w-2">
@@ -150,10 +152,29 @@ export default function Header({
                 className={`relative inline-flex rounded-full h-2 w-2 ${status.dot}`}
               />
             </span>
-            <span className="text-[10px] font-mono font-medium tracking-[0.16em] text-slate-300 uppercase">
+            <span className="text-[10px] font-mono font-medium tracking-[0.14em] text-slate-300 uppercase">
               {status.label}
             </span>
           </div>
+
+          <button
+            type="button"
+            onClick={onToggleOled}
+            aria-pressed={oledMode}
+            aria-label="Modalità Notte OLED"
+            title={oledMode ? 'Modalità Notte OLED attiva' : 'Attiva Modalità Notte OLED'}
+            className={`select-none inline-flex items-center justify-center min-h-[48px] min-w-[44px] rounded-2xl transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+              oledMode
+                ? 'text-indigo-300 bg-white/[0.06] border border-white/10'
+                : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/80 border border-transparent'
+            }`}
+          >
+            <Moon
+              className="w-[17px] h-[17px]"
+              strokeWidth={2}
+              fill={oledMode ? 'currentColor' : 'none'}
+            />
+          </button>
 
           <button
             type="button"
@@ -161,10 +182,10 @@ export default function Header({
             disabled={isRefreshing}
             aria-label="Ricarica aggiornamenti"
             title="Ricarica aggiornamenti"
-            className="select-none -mr-1 inline-flex items-center justify-center min-h-[56px] min-w-[56px] rounded-2xl text-slate-400 hover:text-slate-100 hover:bg-slate-900/80 active:scale-95 active:bg-slate-900 disabled:opacity-60 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+            className="select-none -mr-1 inline-flex items-center justify-center min-h-[48px] min-w-[44px] rounded-2xl text-slate-400 hover:text-slate-100 hover:bg-slate-900/80 active:scale-95 active:bg-slate-900 disabled:opacity-60 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
           >
             <RefreshCw
-              className={`w-[18px] h-[18px] ${isRefreshing ? 'animate-spin text-teal-400' : ''}`}
+              className={`w-[17px] h-[17px] ${isRefreshing ? 'animate-spin text-teal-400' : ''}`}
               strokeWidth={2}
             />
           </button>

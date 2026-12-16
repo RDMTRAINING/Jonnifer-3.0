@@ -14,8 +14,10 @@ import {
   Eye,
   Hand,
   Sparkles,
+  Trophy,
+  ArrowRight,
 } from 'lucide-react';
-import { loadPrefs, savePrefs } from '../utils/storage';
+import { loadPrefs, savePrefs, RESET_TABS } from '../utils/storage';
 import {
   supportsTimerVibration,
   triggerTapHaptic,
@@ -31,6 +33,39 @@ import {
   NOISE_LEVELS,
   getNoiseWavUrl,
 } from '../utils/noisePlayer';
+import useWakeLock from '../utils/useWakeLock';
+
+function ImmersiveTopBar({ onExit, exitLabel = 'Pausa / Menu' }) {
+  return (
+    <div className="w-full flex items-center justify-between gap-2 pb-3 mb-2 border-b border-white/[0.06]">
+      <span className="inline-flex items-center gap-1.5 text-[11px] font-mono text-emerald-400 tracking-wide">
+        <span className="w-2 h-2 rounded-full bg-emerald-400" />
+        Schermo attivo
+      </span>
+      <button
+        type="button"
+        onClick={onExit}
+        className="select-none min-h-[42px] px-3.5 rounded-xl border border-slate-700 bg-slate-900/90 text-xs font-semibold tracking-wider uppercase text-slate-200 active:scale-95 transition-all"
+      >
+        {exitLabel}
+      </button>
+    </div>
+  );
+}
+
+function ClaimScoreBridge({ bestTool, onClaim }) {
+  if (typeof onClaim !== 'function') return null;
+  return (
+    <button
+      type="button"
+      onClick={() => onClaim(bestTool)}
+      className="select-none w-full min-h-[54px] px-4 rounded-2xl border border-emerald-400/55 bg-gradient-to-r from-emerald-500/20 to-teal-500/20 hover:from-emerald-500/28 hover:to-teal-500/28 active:scale-[0.985] transition-all flex items-center justify-center gap-2 text-xs font-bold tracking-wide text-emerald-200"
+    >
+      <Trophy className="w-4 h-4 text-emerald-400 shrink-0" />
+      <span>Onda attraversata? Riscatta subito +PTS in Score →</span>
+    </button>
+  );
+}
 
 const TABS = [
   // Riga 1
@@ -93,12 +128,20 @@ function RespiroTool({
   breathAudioEnabled,
   onToggleHaptic,
   onToggleAudio,
+  setIsImmersive,
 }) {
   const [isRunning, setIsRunning] = useState(false);
   const [hasStarted, setHasStarted] = useState(false);
   const [phaseLabel, setPhaseLabel] = useState('SOSPIRO FISIOLOGICO 2+1');
   const [phaseKey, setPhaseKey] = useState('idle');
   const [cycles, setCycles] = useState(0);
+
+  useWakeLock(isRunning);
+
+  useEffect(() => {
+    setIsImmersive?.(isRunning);
+    return () => setIsImmersive?.(false);
+  }, [isRunning, setIsImmersive]);
 
   const circleRef = useRef(null);
   const elapsedMsRef = useRef(0);
@@ -238,6 +281,8 @@ function RespiroTool({
 
   return (
     <div className="flex flex-col items-center gap-3 pt-0.5">
+      {isRunning && <ImmersiveTopBar onExit={handleToggleRun} />}
+
       <div className="w-full flex items-center justify-between gap-2 px-1 min-h-[26px]">
         <p
           className={`text-xs sm:text-sm font-mono font-semibold tracking-[0.14em] uppercase transition-opacity duration-300 ${
@@ -629,13 +674,20 @@ const EYES_SPEEDS = {
   medium: { label: 'Medio', cycleSec: 2.4 },
 };
 
-function EyesTool({ hapticEnabled }) {
+function EyesTool({ hapticEnabled, setIsImmersive, onClaimScore }) {
   const [speedKey, setSpeedKey] = useState('calm');
   const [isRunning, setIsRunning] = useState(false);
   const [remainingSec, setRemainingSec] = useState(EYES_DURATION_SEC);
   const [isAmber, setIsAmber] = useState(false);
   const [hits, setHits] = useState(0);
   const [justCaught, setJustCaught] = useState(false);
+
+  useWakeLock(isRunning);
+
+  useEffect(() => {
+    setIsImmersive?.(isRunning);
+    return () => setIsImmersive?.(false);
+  }, [isRunning, setIsImmersive]);
 
   const trackRef = useRef(null);
   const sphereRef = useRef(null);
@@ -777,8 +829,12 @@ function EyesTool({ hapticEnabled }) {
     }, 500);
   };
 
+  const isCompleted = remainingSec <= 0;
+
   return (
     <div className="flex flex-col gap-3 pt-0.5">
+      {isRunning && <ImmersiveTopBar onExit={handleToggleRun} />}
+
       <div className="flex items-center justify-between gap-2 px-1">
         <p className="text-xs text-slate-300 flex items-center gap-1.5">
           <Eye className="w-3.5 h-3.5 text-[#14b8a6] shrink-0" />
@@ -895,6 +951,10 @@ function EyesTool({ hapticEnabled }) {
           <RotateCcw className="w-4 h-4" />
         </button>
       </div>
+
+      {isCompleted && (
+        <ClaimScoreBridge bestTool="Focus / Occhi" onClaim={onClaimScore} />
+      )}
     </div>
   );
 }
@@ -931,7 +991,7 @@ const GROUNDING_STEPS = [
   },
 ];
 
-function GroundingTool({ hapticEnabled }) {
+function GroundingTool({ hapticEnabled, onClaimScore }) {
   const [stepIndex, setStepIndex] = useState(0);
   const [litByStep, setLitByStep] = useState({
     5: [],
@@ -1040,6 +1100,7 @@ function GroundingTool({ hapticEnabled }) {
           >
             Nuovo giro
           </button>
+          <ClaimScoreBridge bestTool="5-4-3-2-1" onClaim={onClaimScore} />
         </div>
       ) : (
         <div className="rounded-3xl p-5 border border-slate-800 bg-slate-900/80 flex flex-col items-center text-center gap-5">
@@ -1114,11 +1175,18 @@ const TAPPING_DURATION_SEC = 60;
 const TAPPING_START_BPM = 80;
 const TAPPING_END_BPM = 50;
 
-function TappingTool({ hapticEnabled }) {
+function TappingTool({ hapticEnabled, setIsImmersive, onClaimScore }) {
   const [isRunning, setIsRunning] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [wave, setWave] = useState(0); // 0 = SX pieno, 1 = DX pieno
   const [syncedTaps, setSyncedTaps] = useState(0);
+
+  useWakeLock(isRunning);
+
+  useEffect(() => {
+    setIsImmersive?.(isRunning);
+    return () => setIsImmersive?.(false);
+  }, [isRunning, setIsImmersive]);
 
   const elapsedRef = useRef(0);
   const phaseRef = useRef(-Math.PI / 2); // sin(-PI/2) = -1 -> wave = 0 (parte su SX)
@@ -1232,8 +1300,12 @@ function TappingTool({ hapticEnabled }) {
     setSyncedTaps(0);
   };
 
+  const isCompleted = elapsedSec >= TAPPING_DURATION_SEC;
+
   return (
     <div className="flex flex-col gap-3 pt-0.5">
+      {isRunning && <ImmersiveTopBar onExit={handleToggleRun} />}
+
       {/* Readout BPM + Tempo + Tocchi */}
       <div className="rounded-2xl p-3.5 border border-slate-800 bg-slate-900/80 flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
@@ -1345,6 +1417,10 @@ function TappingTool({ hapticEnabled }) {
           Reset
         </button>
       </div>
+
+      {isCompleted && (
+        <ClaimScoreBridge bestTool="Ritmo / Audio" onClaim={onClaimScore} />
+      )}
     </div>
   );
 }
@@ -1365,6 +1441,8 @@ function NoiseTool({ hapticEnabled }) {
   const [levelId, setLevelId] = useState('medium');
   const [timerId, setTimerId] = useState('continuous');
   const [remainingSec, setRemainingSec] = useState(0);
+
+  useWakeLock(isPlaying);
 
   const audioElRef = useRef(null);
   const countdownIntervalRef = useRef(null);
@@ -1866,10 +1944,17 @@ function getCurveStage(elapsedSec, totalSec) {
   };
 }
 
-function CurvaTool({ hapticEnabled }) {
+function CurvaTool({ hapticEnabled, setIsImmersive, onClaimScore }) {
   const [totalSec, setTotalSec] = useState(DEFAULT_CURVE_SEC);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [isRunning, setIsRunning] = useState(false);
+
+  useWakeLock(isRunning);
+
+  useEffect(() => {
+    setIsImmersive?.(isRunning);
+    return () => setIsImmersive?.(false);
+  }, [isRunning, setIsImmersive]);
 
   const lastTickRef = useRef(null);
   const totalSecRef = useRef(totalSec);
@@ -1991,6 +2076,8 @@ function CurvaTool({ hapticEnabled }) {
 
   return (
     <div className="flex flex-col gap-3 pt-0.5">
+      {isRunning && <ImmersiveTopBar onExit={handleToggleRun} />}
+
       <div className="flex items-center justify-between px-3.5 py-2 rounded-2xl bg-slate-900/75 border border-slate-800/80">
         <span
           style={{ color: stage.color }}
@@ -2188,6 +2275,352 @@ function CurvaTool({ hapticEnabled }) {
         <Plus className="w-4 h-4" />
         +90 sec (Onda lunga)
       </button>
+
+      {isCompleted && (
+        <ClaimScoreBridge bestTool="Sospiro" onClaim={onClaimScore} />
+      )}
+    </div>
+  );
+}
+
+// ============================================================================
+// 9. PILOTA AUTOMATICO (2 MIN — 120s IMMERSIVO IN 3 FASI)
+// ============================================================================
+
+const AUTOPILOT_DURATION_SEC = 120;
+const AUTOPILOT_PHASE1_END = 15; // 0-15s: Sgancio Fisico
+const AUTOPILOT_PHASE2_END = 69; // 15-69s: 6 cicli x 9s Sospiro 2+1
+
+function AutoPilotFlow({
+  hapticEnabled,
+  breathAudioEnabled,
+  setIsImmersive,
+  onExit,
+  onClaimScore,
+}) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [isRunning, setIsRunning] = useState(true);
+  const [completed, setCompleted] = useState(false);
+  const [breathLabel, setBreathLabel] = useState('INSPIRA DAL NASO');
+  const [breathPhaseKey, setBreathPhaseKey] = useState('inhale1');
+  const [isAmber, setIsAmber] = useState(false);
+  const [hits, setHits] = useState(0);
+  const [justCaught, setJustCaught] = useState(false);
+
+  const circleRef = useRef(null);
+  const trackRef = useRef(null);
+  const sphereRef = useRef(null);
+  const elapsedRef = useRef(0);
+  const lastFrameRef = useRef(null);
+  const lastBreathPhaseRef = useRef(null);
+  const eyeAngleRef = useRef(Math.PI / 2);
+  const nextAmberRef = useRef(AUTOPILOT_PHASE2_END + 3.8);
+  const amberUntilRef = useRef(0);
+  const isAmberRef = useRef(false);
+  const amberCapturedRef = useRef(false);
+  const caughtTimerRef = useRef(null);
+  const hapticRef = useRef(hapticEnabled);
+  const audioRef = useRef(breathAudioEnabled);
+
+  hapticRef.current = hapticEnabled;
+  audioRef.current = breathAudioEnabled;
+
+  useWakeLock(isRunning);
+
+  useEffect(() => {
+    setIsImmersive?.(isRunning);
+    return () => {
+      setIsImmersive?.(false);
+      stopSilentPlaybackKeepAlive();
+      if (caughtTimerRef.current) window.clearTimeout(caughtTimerRef.current);
+    };
+  }, [isRunning, setIsImmersive]);
+
+  useEffect(() => {
+    if (!isRunning) {
+      lastFrameRef.current = null;
+      return undefined;
+    }
+
+    let rafId = 0;
+
+    const tick = (now) => {
+      if (lastFrameRef.current === null) {
+        lastFrameRef.current = now;
+      }
+      const deltaSec = Math.min(0.08, (now - lastFrameRef.current) / 1000);
+      lastFrameRef.current = now;
+
+      const nextElapsed = Math.min(
+        AUTOPILOT_DURATION_SEC,
+        elapsedRef.current + deltaSec
+      );
+      elapsedRef.current = nextElapsed;
+      setElapsedSec(nextElapsed);
+
+      // Fase 2 (15s - 69s): 6 cicli di Sospiro 2+1
+      if (nextElapsed >= AUTOPILOT_PHASE1_END && nextElapsed < AUTOPILOT_PHASE2_END) {
+        const msInPhase2 = (nextElapsed - AUTOPILOT_PHASE1_END) * 1000;
+        const msInCycle = msInPhase2 % CYCLE_DURATION_MS;
+        const state = getBreathState(msInCycle);
+
+        if (circleRef.current) {
+          circleRef.current.style.transform = `scale(${state.scale.toFixed(4)})`;
+          const op = Math.min(1, Math.max(0.45, 0.62 + (state.scale - 0.35) * 0.55));
+          circleRef.current.style.opacity = `${op.toFixed(3)}`;
+        }
+
+        const cycleIdx = Math.floor(msInPhase2 / CYCLE_DURATION_MS);
+        const phaseToken = `${cycleIdx}-${state.phaseKey}`;
+        if (lastBreathPhaseRef.current !== phaseToken) {
+          lastBreathPhaseRef.current = phaseToken;
+          setBreathPhaseKey(state.phaseKey);
+          setBreathLabel(state.label);
+          triggerBreathPhaseHaptic(state.phaseKey, hapticRef.current);
+          triggerBreathAudioCue(state.phaseKey, audioRef.current);
+        }
+      }
+
+      // Fase 3 (69s - 120s): Scanner Oculare Bilaterale + Cattura Ambra
+      if (nextElapsed >= AUTOPILOT_PHASE2_END && nextElapsed < AUTOPILOT_DURATION_SEC) {
+        eyeAngleRef.current += (deltaSec / 3.0) * Math.PI * 2;
+        const track = trackRef.current;
+        const sphere = sphereRef.current;
+        if (track && sphere) {
+          const padding = 24;
+          const sphereSize = 36;
+          const usableWidth = Math.max(0, track.clientWidth - padding * 2 - sphereSize);
+          const xNorm = 0.5 - 0.5 * Math.cos(eyeAngleRef.current);
+          const xPx = padding + xNorm * usableWidth;
+          sphere.style.transform = `translate3d(${xPx.toFixed(2)}px, -50%, 0)`;
+        }
+
+        if (nextElapsed >= nextAmberRef.current && !isAmberRef.current) {
+          isAmberRef.current = true;
+          amberCapturedRef.current = false;
+          amberUntilRef.current = nextElapsed + 0.9;
+          nextAmberRef.current = amberUntilRef.current + 4 + Math.random() * 2.5;
+          setIsAmber(true);
+        } else if (isAmberRef.current && nextElapsed >= amberUntilRef.current) {
+          isAmberRef.current = false;
+          setIsAmber(false);
+        }
+      }
+
+      if (nextElapsed >= AUTOPILOT_DURATION_SEC) {
+        isAmberRef.current = false;
+        setIsAmber(false);
+        setIsRunning(false);
+        setCompleted(true);
+        stopSilentPlaybackKeepAlive();
+        return;
+      }
+
+      rafId = window.requestAnimationFrame(tick);
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      lastFrameRef.current = null;
+    };
+  }, [isRunning]);
+
+  const handleStop = () => {
+    triggerTapHaptic(hapticEnabled);
+    stopSilentPlaybackKeepAlive();
+    setIsRunning(false);
+    setIsImmersive?.(false);
+    onExit();
+  };
+
+  const handleCatchAmber = () => {
+    if (!isAmberRef.current || amberCapturedRef.current) return;
+    amberCapturedRef.current = true;
+    triggerTapHaptic(hapticEnabled, 30);
+    setHits((prev) => prev + 1);
+    setJustCaught(true);
+    if (caughtTimerRef.current) window.clearTimeout(caughtTimerRef.current);
+    caughtTimerRef.current = window.setTimeout(() => {
+      setJustCaught(false);
+    }, 450);
+  };
+
+  const progress = Math.min(1, elapsedSec / AUTOPILOT_DURATION_SEC);
+  const remainingSec = Math.max(0, Math.ceil(AUTOPILOT_DURATION_SEC - elapsedSec));
+  const phaseNum =
+    elapsedSec < AUTOPILOT_PHASE1_END
+      ? 1
+      : elapsedSec < AUTOPILOT_PHASE2_END
+        ? 2
+        : 3;
+  const breathCycleNum =
+    phaseNum === 2
+      ? Math.min(6, Math.floor((elapsedSec - AUTOPILOT_PHASE1_END) / 9) + 1)
+      : 0;
+
+  if (completed) {
+    return (
+      <div className="rounded-3xl p-6 border border-emerald-500/40 bg-slate-900/90 flex flex-col items-center text-center gap-4">
+        <span className="flex items-center justify-center w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/35 text-emerald-400">
+          <Sparkles className="w-6 h-6" />
+        </span>
+        <div className="space-y-1">
+          <p className="text-[11px] font-mono uppercase tracking-[0.18em] text-emerald-400">
+            Pilota Automatico Completato
+          </p>
+          <h2 className="text-lg font-semibold text-slate-50">
+            2 Minuti Attraversati
+          </h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Sgancio fisico, 6 cicli di Sospiro 2+1 e aggancio oculare completati
+            {hits > 0 ? ` (${hits} impulsi presi).` : '.'}
+          </p>
+        </div>
+
+        <ClaimScoreBridge bestTool="Sospiro" onClaim={onClaimScore} />
+
+        <button
+          type="button"
+          onClick={handleStop}
+          className="select-none w-full min-h-[50px] px-4 rounded-2xl border border-slate-800 bg-slate-950/75 text-xs font-semibold uppercase tracking-wider text-slate-300 active:scale-[0.985] transition-all"
+        >
+          Torna a Reset Rapido
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-4 w-full">
+      <ImmersiveTopBar onExit={handleStop} exitLabel="Interrompi" />
+
+      {/* Barra progresso continua 120s */}
+      <div className="space-y-1.5">
+        <div className="flex items-center justify-between text-[11px] font-mono">
+          <span className="text-teal-300 uppercase tracking-wider">
+            Fase {phaseNum} di 3 ·{' '}
+            {phaseNum === 1
+              ? 'Sgancio Fisico'
+              : phaseNum === 2
+                ? `Sospiro 2+1 (${breathCycleNum}/6)`
+                : 'Aggancio Oculare'}
+          </span>
+          <span className="text-slate-200 font-semibold tabular-nums">
+            {formatClock(remainingSec)}
+          </span>
+        </div>
+        <div
+          aria-hidden="true"
+          className="w-full h-2 rounded-full bg-slate-900 border border-slate-800 overflow-hidden"
+        >
+          <div
+            style={{ width: `${(progress * 100).toFixed(2)}%` }}
+            className="h-full rounded-full bg-gradient-to-r from-[#14b8a6] via-[#38bdf8] to-emerald-400"
+          />
+        </div>
+      </div>
+
+      {/* FASE 1 (0s - 15s): Sgancio Fisico */}
+      {phaseNum === 1 && (
+        <div className="rounded-3xl p-6 border border-teal-500/35 bg-slate-900/80 flex flex-col items-center text-center gap-5 min-h-[300px] justify-center">
+          <div className="w-24 h-24 rounded-full bg-gradient-to-br from-teal-500/35 to-sky-400/20 border border-teal-400/45 flex items-center justify-center shadow-[0_0_40px_rgba(20,184,166,0.22)]">
+            <span className="text-2xl font-mono font-bold text-teal-300 tabular-nums">
+              {Math.ceil(AUTOPILOT_PHASE1_END - elapsedSec)}s
+            </span>
+          </div>
+          <div className="space-y-2.5">
+            <p className="text-base sm:text-lg font-mono font-bold tracking-[0.12em] text-teal-300 uppercase">
+              PIEDI PIANTATI • BUSTO DRITTO
+            </p>
+            <p className="text-sm text-slate-200 leading-relaxed max-w-xs mx-auto">
+              Stacca i denti, lingua bassa, lascia cadere le spalle
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* FASE 2 (15s - 69s): 6 Cicli di Sospiro 2+1 */}
+      {phaseNum === 2 && (
+        <div className="flex flex-col items-center gap-5 py-4 min-h-[300px] justify-center">
+          <p
+            className={`text-sm font-mono font-semibold tracking-[0.16em] uppercase ${
+              breathPhaseKey === 'inhale2' ? 'text-[#38bdf8]' : 'text-[#14b8a6]'
+            }`}
+          >
+            {breathLabel}
+          </p>
+
+          <div className="relative flex items-center justify-center w-48 h-48 select-none">
+            <div className="absolute inset-0 rounded-full border border-slate-800/80" />
+            <div className="absolute w-[75%] h-[75%] rounded-full border border-[#14b8a6]/15" />
+            <div
+              ref={circleRef}
+              style={{
+                transform: 'scale(0.35)',
+                opacity: 0.55,
+                willChange: 'transform, opacity',
+              }}
+              className="oled-glow-soft w-44 h-44 rounded-full bg-gradient-to-br from-[#14b8a6]/85 via-[#14b8a6]/50 to-[#38bdf8]/40 border border-[#14b8a6]/50 shadow-[0_0_44px_rgba(20,184,166,0.28)]"
+            />
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="text-xs font-mono tracking-[0.18em] text-slate-100/85 tabular-nums">
+                {breathCycleNum} / 6
+              </span>
+            </div>
+          </div>
+
+          <p className="text-xs text-slate-400 text-center">
+            Mascella morbida • Non spingere con la pancia
+          </p>
+        </div>
+      )}
+
+      {/* FASE 3 (69s - 120s): Aggancio Oculare Esterno */}
+      {phaseNum === 3 && (
+        <div className="flex flex-col gap-4 py-2 min-h-[300px] justify-center">
+          <p className="text-xs text-slate-300 text-center flex items-center justify-center gap-1.5">
+            <Eye className="w-4 h-4 text-[#14b8a6]" />
+            Testa ferma • Segui la sfera solo con gli occhi
+          </p>
+
+          <div
+            ref={trackRef}
+            className="relative w-full h-28 rounded-3xl border border-slate-800 bg-slate-900/80 overflow-hidden select-none"
+          >
+            <div className="absolute left-6 right-6 top-1/2 -translate-y-1/2 h-[2px] bg-slate-800/90 rounded-full" />
+            <div
+              ref={sphereRef}
+              style={{ top: '50%', left: '0px', willChange: 'transform' }}
+              className={`oled-glow-soft absolute w-9 h-9 rounded-full transition-colors duration-150 ${
+                isAmber
+                  ? 'bg-[#f59e0b] shadow-[0_0_28px_rgba(245,158,11,0.65)] ring-4 ring-[#f59e0b]/25'
+                  : 'bg-[#14b8a6] shadow-[0_0_24px_rgba(20,184,166,0.5)] ring-4 ring-[#14b8a6]/20'
+              }`}
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCatchAmber}
+            className={`select-none w-full min-h-[64px] px-4 rounded-2xl border transition-all duration-150 active:scale-[0.985] flex items-center justify-between gap-3 ${
+              justCaught
+                ? 'border-[#14b8a6]/60 bg-[#14b8a6]/18 text-[#14b8a6]'
+                : isAmber
+                  ? 'border-[#f59e0b]/70 bg-[#f59e0b]/20 text-[#fbbf24]'
+                  : 'border-slate-800 bg-slate-900/85 text-slate-200'
+            }`}
+          >
+            <span className="text-xs sm:text-sm font-semibold tracking-wider uppercase">
+              TOCCA QUANDO È AMBRA
+            </span>
+            <span className="shrink-0 px-2.5 py-1 rounded-xl bg-slate-950/80 border border-slate-800 text-[11px] font-mono text-slate-200 tabular-nums">
+              Impulsi presi: {hits}
+            </span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -2196,11 +2629,18 @@ function CurvaTool({ hapticEnabled }) {
 // CONTENITORE PRINCIPALE — LEVEL 1 RESET RAPIDO (8 STRUMENTI, GRIGLIA 2x4)
 // ============================================================================
 
-export default function Level1Reset() {
+export default function Level1Reset({
+  isImmersive = false,
+  setIsImmersive,
+  navigateWithIntent,
+  intent = null,
+  onConsumeIntent,
+}) {
   const [defaultTab, setDefaultTab] = useState(
     () => loadPrefs().defaultResetTab
   );
   const [activeTab, setActiveTab] = useState(() => loadPrefs().defaultResetTab);
+  const [autoPilotActive, setAutoPilotActive] = useState(false);
   const [hapticEnabled, setHapticEnabled] = useState(
     () => loadPrefs().hapticEnabled
   );
@@ -2216,12 +2656,51 @@ export default function Level1Reset() {
       if (noticeTimeoutRef.current) {
         window.clearTimeout(noticeTimeoutRef.current);
       }
+      setIsImmersive?.(false);
     };
-  }, []);
+  }, [setIsImmersive]);
+
+  // Consumo intent dal router interno
+  useEffect(() => {
+    if (!intent?.payload) return;
+    const { tab, startAutoPilot } = intent.payload;
+    if (startAutoPilot) {
+      unlockIOSAudio();
+      if (loadPrefs().breathAudioEnabled) {
+        startSilentPlaybackKeepAlive();
+      }
+      setAutoPilotActive(true);
+    } else if (tab && RESET_TABS.includes(tab)) {
+      setAutoPilotActive(false);
+      setActiveTab(tab);
+    }
+    onConsumeIntent?.();
+  }, [intent, onConsumeIntent]);
 
   const handleSelectTab = (tabId) => {
     triggerTapHaptic(hapticEnabled);
+    setAutoPilotActive(false);
     setActiveTab(tabId);
+  };
+
+  const handleStartAutoPilot = () => {
+    triggerTapHaptic(hapticEnabled, 30);
+    unlockIOSAudio();
+    if (breathAudioEnabled) {
+      startSilentPlaybackKeepAlive();
+    }
+    setAutoPilotActive(true);
+  };
+
+  const handleClaimScore = (bestTool) => {
+    setIsImmersive?.(false);
+    navigateWithIntent?.('score', {
+      quickClaim: {
+        type: 'wave',
+        actions: ['used_reset', 'stayed'],
+        bestTool: bestTool || 'Sospiro',
+      },
+    });
   };
 
   const handlePinDefault = () => {
@@ -2255,85 +2734,128 @@ export default function Level1Reset() {
 
   const isCurrentDefault = activeTab === defaultTab;
 
+  if (autoPilotActive) {
+    return (
+      <section
+        aria-label="Pilota Automatico 2 Minuti"
+        className="flex flex-col gap-3 pt-0.5 pb-2"
+      >
+        <AutoPilotFlow
+          hapticEnabled={hapticEnabled}
+          breathAudioEnabled={breathAudioEnabled}
+          setIsImmersive={setIsImmersive}
+          onExit={() => setAutoPilotActive(false)}
+          onClaimScore={handleClaimScore}
+        />
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label="Modalità 01 — Reset Rapido"
       className="flex flex-col gap-3 pt-0.5 pb-2"
     >
-      {/* Riga titolo compatta + pulsante "Fissa come tab iniziale" */}
-      <div className="flex items-center justify-between gap-2 px-0.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.18em] text-[#14b8a6]">
-            Reset Rapido
-          </span>
-          {pinNotice && (
-            <span
-              role="status"
-              className="text-[10px] font-mono uppercase tracking-wider text-teal-300 truncate"
-            >
-              · Predefinito salvato
-            </span>
-          )}
-        </div>
+      {!isImmersive && (
+        <>
+          {/* Riga titolo compatta + pulsante "Fissa come tab iniziale" */}
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-[11px] font-mono font-semibold uppercase tracking-[0.18em] text-[#14b8a6]">
+                Reset Rapido
+              </span>
+              {pinNotice && (
+                <span
+                  role="status"
+                  className="text-[10px] font-mono uppercase tracking-wider text-teal-300 truncate"
+                >
+                  · Predefinito salvato
+                </span>
+              )}
+            </div>
 
-        <button
-          type="button"
-          onClick={handlePinDefault}
-          aria-label={
-            isCurrentDefault
-              ? 'Tab salvato come predefinito'
-              : 'Fissa come tab iniziale'
-          }
-          title="Fissa come tab iniziale"
-          className={`select-none inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl border text-[10px] font-mono uppercase tracking-wider transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
-            isCurrentDefault
-              ? 'border-teal-400/50 bg-teal-500/15 text-teal-300'
-              : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
-          }`}
-        >
-          <Pin
-            className="w-3.5 h-3.5 shrink-0"
-            fill={isCurrentDefault ? 'currentColor' : 'none'}
-          />
-          <span>{isCurrentDefault ? 'Predefinito' : 'Fissa avvio'}</span>
-        </button>
-      </div>
-
-      {/* Menu compatto a due righe (Griglia 2x4 = 8 pulsanti simmetrici) */}
-      <div
-        role="tablist"
-        aria-label="Strumenti Reset Rapido"
-        className="grid grid-cols-4 gap-1.5"
-      >
-        {TABS.map((tab) => {
-          const isActive = activeTab === tab.id;
-          const isDefault = defaultTab === tab.id;
-          return (
             <button
-              key={tab.id}
               type="button"
-              role="tab"
-              aria-selected={isActive}
-              onClick={() => handleSelectTab(tab.id)}
-              className={`relative min-h-[42px] py-1.5 px-1 rounded-xl text-[11px] font-semibold select-none flex flex-col items-center justify-center gap-0.5 border transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
-                isActive
-                  ? 'bg-teal-500/20 border-teal-400 text-teal-300'
-                  : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
+              onClick={handlePinDefault}
+              aria-label={
+                isCurrentDefault
+                  ? 'Tab salvato come predefinito'
+                  : 'Fissa come tab iniziale'
+              }
+              title="Fissa come tab iniziale"
+              className={`select-none inline-flex items-center gap-1.5 min-h-[36px] px-2.5 rounded-xl border text-[10px] font-mono uppercase tracking-wider transition-all active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14b8a6] ${
+                isCurrentDefault
+                  ? 'border-teal-400/50 bg-teal-500/15 text-teal-300'
+                  : 'border-slate-800 bg-slate-900/80 text-slate-400 hover:text-slate-200'
               }`}
             >
-              <span className="leading-none truncate max-w-full">
-                {tab.label}
-              </span>
-              {isDefault && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-teal-400"
-                />
-              )}
+              <Pin
+                className="w-3.5 h-3.5 shrink-0"
+                fill={isCurrentDefault ? 'currentColor' : 'none'}
+              />
+              <span>{isCurrentDefault ? 'Predefinito' : 'Fissa avvio'}</span>
             </button>
-          );
-        })}
-      </div>
+          </div>
+
+          {/* Pulsante primario Pilota Automatico (2 Min) sopra la griglia 2x4 */}
+          <button
+            type="button"
+            onClick={handleStartAutoPilot}
+            className="select-none w-full min-h-[58px] px-4 py-2.5 rounded-2xl border border-teal-400/50 border-t-white/15 bg-gradient-to-r from-teal-500/20 via-slate-900/90 to-sky-500/15 shadow-lg shadow-black/40 hover:border-teal-400/80 active:scale-[0.985] transition-all flex items-center justify-between gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="flex items-center justify-center w-9 h-9 rounded-xl bg-teal-500/20 border border-teal-400/40 text-teal-300 shrink-0">
+                <Play className="w-4 h-4 fill-current" />
+              </span>
+              <div className="min-w-0">
+                <p className="text-xs sm:text-sm font-bold tracking-wide text-slate-50 uppercase truncate">
+                  Pilota Automatico (2 Min)
+                </p>
+                <p className="text-[11px] text-teal-200/85 truncate">
+                  Zero scelte: ti guido io passo dopo passo
+                </p>
+              </div>
+            </div>
+            <ArrowRight className="w-4 h-4 text-teal-300 shrink-0" />
+          </button>
+
+          {/* Menu compatto a due righe (Griglia 2x4 = 8 pulsanti simmetrici) */}
+          <div
+            role="tablist"
+            aria-label="Strumenti Reset Rapido"
+            className="grid grid-cols-4 gap-1.5"
+          >
+            {TABS.map((tab) => {
+              const isActive = activeTab === tab.id;
+              const isDefault = defaultTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => handleSelectTab(tab.id)}
+                  className={`relative min-h-[42px] py-1.5 px-1 rounded-xl text-[11px] font-semibold select-none flex flex-col items-center justify-center gap-0.5 border transition-all duration-150 active:scale-[0.97] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-400 ${
+                    isActive
+                      ? 'bg-teal-500/20 border-teal-400 text-teal-300'
+                      : 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <span className="leading-none truncate max-w-full">
+                    {tab.label}
+                  </span>
+                  {isDefault && (
+                    <span
+                      aria-hidden="true"
+                      className="absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-teal-400"
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       {/* Contenuto dello strumento attivo (smontando il precedente per pulizia totale) */}
       <div role="tabpanel">
@@ -2343,19 +2865,39 @@ export default function Level1Reset() {
             breathAudioEnabled={breathAudioEnabled}
             onToggleHaptic={handleToggleHaptic}
             onToggleAudio={handleToggleAudio}
+            setIsImmersive={setIsImmersive}
           />
         )}
         {activeTab === 'focus' && <FocusTool hapticEnabled={hapticEnabled} />}
-        {activeTab === 'eyes' && <EyesTool hapticEnabled={hapticEnabled} />}
+        {activeTab === 'eyes' && (
+          <EyesTool
+            hapticEnabled={hapticEnabled}
+            setIsImmersive={setIsImmersive}
+            onClaimScore={handleClaimScore}
+          />
+        )}
         {activeTab === 'grounding' && (
-          <GroundingTool hapticEnabled={hapticEnabled} />
+          <GroundingTool
+            hapticEnabled={hapticEnabled}
+            onClaimScore={handleClaimScore}
+          />
         )}
         {activeTab === 'tapping' && (
-          <TappingTool hapticEnabled={hapticEnabled} />
+          <TappingTool
+            hapticEnabled={hapticEnabled}
+            setIsImmersive={setIsImmersive}
+            onClaimScore={handleClaimScore}
+          />
         )}
         {activeTab === 'noise' && <NoiseTool hapticEnabled={hapticEnabled} />}
         {activeTab === 'switch' && <SwitchTool hapticEnabled={hapticEnabled} />}
-        {activeTab === 'curve' && <CurvaTool hapticEnabled={hapticEnabled} />}
+        {activeTab === 'curve' && (
+          <CurvaTool
+            hapticEnabled={hapticEnabled}
+            setIsImmersive={setIsImmersive}
+            onClaimScore={handleClaimScore}
+          />
+        )}
       </div>
     </section>
   );

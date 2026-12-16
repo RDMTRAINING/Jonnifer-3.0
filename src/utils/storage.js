@@ -266,6 +266,7 @@ function normalizeWaveLogs(rawLogs) {
 export const DEFAULT_PREFS = Object.freeze({
   hapticEnabled: true,
   breathAudioEnabled: false,
+  oledMode: false,
   haptics: true,
   breathHaptics: true,
   defaultResetTab: 'breath',
@@ -299,6 +300,11 @@ function normalizePrefs(rawPrefs = {}) {
     typeof rawPrefs.breathAudioEnabled === 'boolean'
       ? rawPrefs.breathAudioEnabled
       : DEFAULT_PREFS.breathAudioEnabled;
+
+  merged.oledMode =
+    typeof rawPrefs.oledMode === 'boolean'
+      ? rawPrefs.oledMode
+      : DEFAULT_PREFS.oledMode;
 
   merged.showAnchorOnHome =
     typeof rawPrefs.showAnchorOnHome === 'boolean'

@@ -38,6 +38,7 @@ import {
   snoozeBackupReminder,
 } from '../utils/storage';
 import { triggerTapHaptic } from '../utils/haptics';
+import Linea22Watermark from '../components/Linea22Watermark';
 
 const SCORE_TABS = [
   { id: 'calendar', label: 'Calendario' },
@@ -132,18 +133,37 @@ function FlashLoggerSheet({
   initialDateKey,
   todayKey,
   yesterdayKey,
+  quickClaim = null,
   onClose,
   onSave,
 }) {
   const [dateKey, setDateKey] = useState(
-    initialDateKey <= todayKey ? initialDateKey : todayKey
+    quickClaim
+      ? todayKey
+      : initialDateKey <= todayKey
+        ? initialDateKey
+        : todayKey
   );
-  const [type, setType] = useState('wave');
-  const [context, setContext] = useState('Campo / Sport');
+  const [type, setType] = useState(
+    quickClaim?.type === 'win' ? 'win' : 'wave'
+  );
+  const [context, setContext] = useState(
+    quickClaim?.context && CONTEXT_OPTIONS.includes(quickClaim.context)
+      ? quickClaim.context
+      : 'Campo / Sport'
+  );
   const [intensity, setIntensity] = useState(3);
-  const [actions, setActions] = useState(['stayed']);
-  const [bestTool, setBestTool] = useState('Sospiro');
-  const [winLevel, setWinLevel] = useState(2);
+  const [actions, setActions] = useState(
+    Array.isArray(quickClaim?.actions) ? quickClaim.actions : ['stayed']
+  );
+  const [bestTool, setBestTool] = useState(
+    quickClaim?.bestTool && BEST_TOOL_OPTIONS.includes(quickClaim.bestTool)
+      ? quickClaim.bestTool
+      : 'Sospiro'
+  );
+  const [winLevel, setWinLevel] = useState(
+    [1, 2, 3].includes(quickClaim?.winLevel) ? quickClaim.winLevel : 2
+  );
   const [note, setNote] = useState('');
 
   const previewPoints = calculateEntryPoints({
@@ -216,6 +236,11 @@ function FlashLoggerSheet({
             <h2 className="text-base font-semibold text-slate-50">
               Aggiungi allo Score
             </h2>
+            {quickClaim && (
+              <p className="mt-0.5 text-[11px] text-teal-300">
+                Pre-compilato dallo strumento · tocca il contesto e salva
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -1466,11 +1491,16 @@ function BackupTab({
 // CONTENITORE PRINCIPALE — LEVEL 4 SCORE & TENUTA
 // ============================================================================
 
-export default function Level4Score({ onScoreChange }) {
+export default function Level4Score({
+  onScoreChange,
+  intent = null,
+  onConsumeIntent,
+}) {
   const [activeTab, setActiveTab] = useState('calendar');
   const [entries, setEntries] = useState(() => loadScoreEntries());
   const [backupStatus, setBackupStatus] = useState(() => getBackupStatus());
   const [loggerOpen, setLoggerOpen] = useState(false);
+  const [activeQuickClaim, setActiveQuickClaim] = useState(null);
   const [loggerDateKey, setLoggerDateKey] = useState(() =>
     toLocalDateKey(new Date())
   );
@@ -1497,12 +1527,21 @@ export default function Level4Score({ onScoreChange }) {
   const yesterdayKey = getYesterdayDateKey();
   const summary = useMemo(() => getScoreSummary(entries), [entries]);
 
+  useEffect(() => {
+    if (!intent?.payload?.quickClaim) return;
+    setActiveQuickClaim(intent.payload.quickClaim);
+    setLoggerDateKey(toLocalDateKey(new Date()));
+    setLoggerOpen(true);
+    onConsumeIntent?.();
+  }, [intent, onConsumeIntent]);
+
   const pointsToNext = summary.nextRank
     ? Math.max(0, summary.nextRank.minPoints - summary.totalPoints)
     : 0;
 
   const openLogger = (dateKey = todayKey) => {
     tapHaptic();
+    setActiveQuickClaim(null);
     setLoggerDateKey(dateKey <= todayKey ? dateKey : todayKey);
     setLoggerOpen(true);
   };
@@ -1513,6 +1552,7 @@ export default function Level4Score({ onScoreChange }) {
     setEntries(updated);
     setBackupStatus(getBackupStatus());
     setLoggerOpen(false);
+    setActiveQuickClaim(null);
     if (typeof onScoreChange === 'function') onScoreChange();
     showTransientBanner(`Registrato! +${pts} PTS`, 2400);
   };
@@ -1551,8 +1591,9 @@ export default function Level4Score({ onScoreChange }) {
       className="flex flex-col gap-3 pt-0.5 pb-2"
     >
       {/* Hero Card compatta "Stagione & Grado" */}
-      <div className="rounded-3xl p-4 border border-emerald-500/35 bg-gradient-to-br from-slate-900 via-slate-900/95 to-emerald-950/35 flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-2">
+      <div className="relative overflow-hidden rounded-3xl p-4 border border-emerald-500/35 border-t-white/15 bg-gradient-to-br from-slate-900 via-slate-900/95 to-emerald-950/35 shadow-lg shadow-black/40 flex flex-col gap-3">
+        <Linea22Watermark className="opacity-[0.06]" />
+        <div className="relative z-10 flex items-start justify-between gap-2">
           <div className="min-w-0">
             <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-semibold uppercase tracking-[0.16em] text-emerald-400">
               <Trophy className="w-3.5 h-3.5" />
@@ -1580,7 +1621,7 @@ export default function Level4Score({ onScoreChange }) {
         </div>
 
         {/* Barra di avanzamento grado */}
-        <div className="space-y-1">
+        <div className="relative z-10 space-y-1">
           <div
             aria-hidden="true"
             className="w-full h-2 rounded-full bg-slate-950 border border-slate-800 overflow-hidden"
@@ -1590,7 +1631,7 @@ export default function Level4Score({ onScoreChange }) {
               className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300"
             />
           </div>
-          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+          <div className="flex items-center justify-between text-[10px] font-mono text-slate-400 tabular-nums">
             <span>{summary.progressPercent}%</span>
             <span>
               {summary.nextRank
@@ -1714,10 +1755,15 @@ export default function Level4Score({ onScoreChange }) {
       {/* Modale Registrazione Flash */}
       {loggerOpen && (
         <FlashLoggerSheet
+          key={activeQuickClaim ? `claim-${JSON.stringify(activeQuickClaim)}` : `date-${loggerDateKey}`}
           initialDateKey={loggerDateKey}
           todayKey={todayKey}
           yesterdayKey={yesterdayKey}
-          onClose={() => setLoggerOpen(false)}
+          quickClaim={activeQuickClaim}
+          onClose={() => {
+            setLoggerOpen(false);
+            setActiveQuickClaim(null);
+          }}
           onSave={handleSaveEntry}
         />
       )}
